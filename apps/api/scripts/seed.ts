@@ -190,6 +190,81 @@ async function main() {
       [employeeWeberUid, demoUid],
     );
 
+    const departments: Array<{ key: string; name: string }> = [
+      { key: "ABT-IH", name: "Instandhaltung" },
+      { key: "ABT-PROD", name: "Produktion" },
+      { key: "ABT-QS", name: "Qualitätssicherung" },
+      { key: "ABT-LOG", name: "Logistik" },
+    ];
+
+    for (const department of departments) {
+      await client.query(
+        `INSERT INTO departments (key, fk_site, name)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (fk_site, key) DO UPDATE SET
+           name = EXCLUDED.name,
+           updated_at = NOW()`,
+        [department.key, primaryUid, department.name],
+      );
+    }
+
+    const suppliers: Array<{
+      key: string;
+      name: string;
+      street: string;
+      postalCode: string;
+      city: string;
+      country: string;
+    }> = [
+      {
+        key: "LF-001",
+        name: "TechnikService GmbH",
+        street: "Werkstraße 12",
+        postalCode: "70173",
+        city: "Stuttgart",
+        country: "Deutschland",
+      },
+      {
+        key: "LF-002",
+        name: "ElektroPartner AG",
+        street: "Industrieweg 4",
+        postalCode: "86153",
+        city: "Augsburg",
+        country: "Deutschland",
+      },
+      {
+        key: "LF-003",
+        name: "Hydraulik Nord",
+        street: "Hafenallee 9",
+        postalCode: "28195",
+        city: "Bremen",
+        country: "Deutschland",
+      },
+    ];
+
+    for (const supplier of suppliers) {
+      await client.query(
+        `INSERT INTO suppliers (key, fk_site, name, street, postal_code, city, country)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (fk_site, key) DO UPDATE SET
+           name = EXCLUDED.name,
+           street = EXCLUDED.street,
+           postal_code = EXCLUDED.postal_code,
+           city = EXCLUDED.city,
+           country = EXCLUDED.country,
+           updated_at = NOW()`,
+        [
+          supplier.key,
+          primaryUid,
+          supplier.name,
+          supplier.street,
+          supplier.postalCode,
+          supplier.city,
+          supplier.country,
+        ],
+      );
+    }
+
     const assetCounts = await seedDemoPlantAssets(client, primaryUid);
 
     await client.query("COMMIT");
@@ -200,6 +275,10 @@ async function main() {
     console.log(
       "  cost_centers (DEMO): KS-1000, KS-1100, KS-1200, KS-2000, KS-2100, KS-2200, KS-3000, KS-3100, KS-4000, KS-4100",
     );
+    console.log(
+      "  departments (DEMO): ABT-IH, ABT-PROD, ABT-QS, ABT-LOG",
+    );
+    console.log("  suppliers (DEMO): LF-001, LF-002, LF-003");
     console.log(
       "  employees (DEMO): MA-0001 … MA-0010",
     );

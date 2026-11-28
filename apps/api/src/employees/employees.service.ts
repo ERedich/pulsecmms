@@ -119,11 +119,21 @@ export class EmployeesService {
       throw new NotFoundException("Mitarbeiter nicht gefunden");
     }
 
-    const referenced = await this.db.query<{ uid: string }>(
+    const referencedByUser = await this.db.query<{ uid: string }>(
       `SELECT uid FROM users WHERE fk_employee = $1 LIMIT 1`,
       [employee.uid],
     );
-    if ((referenced.rowCount ?? 0) > 0) {
+    if ((referencedByUser.rowCount ?? 0) > 0) {
+      throw new ConflictException(
+        "Mitarbeiter wird noch referenziert und kann nicht gelöscht werden.",
+      );
+    }
+
+    const referencedByOrder = await this.db.query<{ uid: string }>(
+      `SELECT uid FROM orders WHERE fk_employee = $1 LIMIT 1`,
+      [employee.uid],
+    );
+    if ((referencedByOrder.rowCount ?? 0) > 0) {
       throw new ConflictException(
         "Mitarbeiter wird noch referenziert und kann nicht gelöscht werden.",
       );

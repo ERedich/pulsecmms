@@ -143,6 +143,13 @@ function searchableAssetText(
   ];
 }
 
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
 export function AssetTreePage() {
   const navigate = useNavigate();
   useRegisterGlobalSearch("lp");
@@ -160,6 +167,7 @@ export function AssetTreePage() {
     {},
   );
   const initializedExpandRef = useRef(false);
+  const rowRefs = useRef(new Map<string, HTMLTableRowElement>());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -286,6 +294,17 @@ export function AssetTreePage() {
     setSortDirection("asc");
   }
 
+  function setExpanded(key: string, expanded: boolean) {
+    setExpandedKeys((prev) => {
+      const isExpanded = prev.has(key);
+      if (expanded === isExpanded) return prev;
+      const next = new Set(prev);
+      if (expanded) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }
+
   function toggleExpand(key: string, event: MouseEvent) {
     event.stopPropagation();
     setExpandedKeys((prev) => {
@@ -333,6 +352,93 @@ export function AssetTreePage() {
     }
     setSelectionAnchorIndex(index);
   }
+
+  const focusRow = useCallback(
+    (index: number) => {
+      const row = visibleRows[index];
+      if (!row) return;
+      setSelectedKeys(new Set([row.asset.key]));
+      setSelectionAnchorIndex(index);
+      requestAnimationFrame(() => {
+        rowRefs.current.get(row.asset.key)?.scrollIntoView({
+          block: "nearest",
+          inline: "nearest",
+        });
+      });
+    },
+    [visibleRows],
+  );
+
+  const currentRowIndex = useCallback((): number | null => {
+    if (visibleRows.length === 0) return null;
+    const anchorRow = visibleRows[selectionAnchorIndex];
+    if (anchorRow && selectedKeys.has(anchorRow.asset.key)) {
+      return selectionAnchorIndex;
+    }
+    for (let index = 0; index < visibleRows.length; index += 1) {
+      if (selectedKeys.has(visibleRows[index]!.asset.key)) return index;
+    }
+    return null;
+  }, [selectedKeys, selectionAnchorIndex, visibleRows]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (
+        event.key !== "ArrowUp" &&
+        event.key !== "ArrowDown" &&
+        event.key !== "ArrowLeft" &&
+        event.key !== "ArrowRight"
+      ) {
+        return;
+      }
+      if (isEditableKeyboardTarget(event.target)) return;
+      if (visibleRows.length === 0) return;
+
+      event.preventDefault();
+
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        const current = currentRowIndex();
+        if (current === null) {
+          focusRow(event.key === "ArrowDown" ? 0 : visibleRows.length - 1);
+          return;
+        }
+        const nextIndex =
+          event.key === "ArrowDown"
+            ? Math.min(current + 1, visibleRows.length - 1)
+            : Math.max(current - 1, 0);
+        focusRow(nextIndex);
+        return;
+      }
+
+      const current = currentRowIndex();
+      if (current === null) return;
+      const row = visibleRows[current];
+      if (!row?.hasChildren) return;
+
+      if (event.key === "ArrowRight") {
+        if (!effectiveExpanded.has(row.asset.key)) {
+          setExpanded(row.asset.key, true);
+        }
+        return;
+      }
+
+      if (
+        effectiveExpanded.has(row.asset.key) &&
+        !forcedExpandKeys.has(row.asset.key)
+      ) {
+        setExpanded(row.asset.key, false);
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    currentRowIndex,
+    effectiveExpanded,
+    focusRow,
+    forcedExpandKeys,
+    visibleRows,
+  ]);
 
   const openEdit = useCallback(
     (key: string) => {
@@ -558,12 +664,16 @@ export function AssetTreePage() {
                 return (
                   <tr
                     key={row.asset.key}
+                    ref={(node) => {
+                      if (node) rowRefs.current.set(row.asset.key, node);
+                      else rowRefs.current.delete(row.asset.key);
+                    }}
                     onClick={(event) =>
                       selectRow(event, index, row.asset.key)
                     }
                     onDoubleClick={() => openEdit(row.asset.key)}
                     className={[
-                      "cursor-pointer border-b border-outline-variant/70 text-on-surface",
+                      "scroll-mt-16 cursor-pointer border-b border-outline-variant/70 text-on-surface",
                       isSelected
                         ? "bg-surface-container"
                         : "hover:bg-surface-container-low",

@@ -114,11 +114,21 @@ export class CostCentersService {
       throw new NotFoundException("Kostenstelle nicht gefunden");
     }
 
-    const referenced = await this.db.query<{ uid: string }>(
+    const referencedByAsset = await this.db.query<{ uid: string }>(
       `SELECT uid FROM assets WHERE fk_cost_center = $1 LIMIT 1`,
       [costCenter.uid],
     );
-    if ((referenced.rowCount ?? 0) > 0) {
+    if ((referencedByAsset.rowCount ?? 0) > 0) {
+      throw new ConflictException(
+        "Kostenstelle wird noch referenziert und kann nicht gelöscht werden.",
+      );
+    }
+
+    const referencedByOrder = await this.db.query<{ uid: string }>(
+      `SELECT uid FROM orders WHERE fk_cost_center = $1 LIMIT 1`,
+      [costCenter.uid],
+    );
+    if ((referencedByOrder.rowCount ?? 0) > 0) {
       throw new ConflictException(
         "Kostenstelle wird noch referenziert und kann nicht gelöscht werden.",
       );

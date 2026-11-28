@@ -53,9 +53,12 @@ Nach Login Start auf `/sites`. Sidebar aus `apps/web/src/components/layout/nav.t
 | --- | --- |
 | `/sites` | Mandanten |
 | `/cost-centers` | Kostenstellen |
+| `/departments` | Abteilungen |
+| `/suppliers` | Lieferanten |
 | `/assets` | Assets |
 | `/asset-tree` | Baumstruktur |
 | `/documents` | Dokumente |
+| `/orders` | Aufträge |
 | `/employees` | Mitarbeiter |
 | `/users` | Benutzer |
 | `/settings` | Einstellungen |
@@ -98,6 +101,32 @@ Alle Sites sind sichtbar und pflegbar. `colorCode` steckt auch in Auth-/User-Ant
 
 Scope: nur `fk_site` = Hauptmandant.
 
+### Abteilungen
+
+| Schicht | Inhalt |
+| --- | --- |
+| Route | `/departments`, `/departments/new`, `/departments/:key/edit` |
+| LP | Schlüssel, Name |
+| EP | Schlüssel, Name; Mandant nur lesbar |
+| API | `GET/POST /api/departments`, `GET/PATCH/DELETE /api/departments/:key` |
+| Tabelle | `departments` |
+| Löschen | `409`, solange `orders.fk_department` darauf zeigt |
+
+Scope: nur `fk_site` = Hauptmandant.
+
+### Lieferanten
+
+| Schicht | Inhalt |
+| --- | --- |
+| Route | `/suppliers`, `/suppliers/new`, `/suppliers/:key/edit` |
+| LP | Schlüssel, Name, Ort |
+| EP | Schlüssel, Name; Adresse (Straße, PLZ, Ort, Land); Mandant nur lesbar |
+| API | `GET/POST /api/suppliers`, `GET/PATCH/DELETE /api/suppliers/:key` |
+| Tabelle | `suppliers` |
+| Löschen | `409`, solange `orders.fk_supplier` darauf zeigt |
+
+Scope: nur `fk_site` = Hauptmandant.
+
 ### Assets
 
 | Schicht | Inhalt |
@@ -107,9 +136,22 @@ Scope: nur `fk_site` = Hauptmandant.
 | EP | Schlüssel, Art, Seriennummer, Hersteller, Thumbnail; Eltern-Asset, Kostenstelle; Dokumente (Liste + Drop-Zone, nur Bearbeiten); Mandant nur lesbar; Aktion Dokumente |
 | API | `GET/POST /api/assets`, `GET/PATCH/DELETE /api/assets/:key`, Thumbnail `POST/DELETE /api/assets/:key/thumbnail`, Auslieferung `GET /api/uploads/assets/:filename` |
 | Tabelle | `assets` (`type`, `fk_parent`, `fk_cost_center`, `thumbnail_path`, …) |
-| Löschen | `409`, solange Kinder (`fk_parent`) existieren; Thumbnail und Dokumentenverzeichnis werden mit entfernt |
+| Löschen | `409`, solange Kinder (`fk_parent`) oder Aufträge (`orders.fk_asset`) existieren; Thumbnail und Dokumentenverzeichnis werden mit entfernt |
 
 Arten (DB englisch): `location` → `building` → `area` → `assembly` → `maintenance_object`. Eltern darf gleiche oder tiefere Stufe hosten. Standort darf Wurzel sein; andere Arten brauchen ein Eltern-Asset. Scope: eigener Hauptmandant.
+
+### Aufträge
+
+| Schicht | Inhalt |
+| --- | --- |
+| Route | `/orders`, `/orders/new`, `/orders/:key/edit`; Navbar „Neuer Auftrag“ → `/orders/new` |
+| LP | Schlüssel, Bezeichnung, Art, Status, Vergabe, Asset, Kostenstelle, Abteilung, Verantwortlich, Lieferant, Start, Ende |
+| EP | Auftrag (Bezeichnung, Art, Intern/Extern); Status-Badge im App-Titel; Zuordnung (Asset Pflicht, Kostenstelle Pflicht vom Asset/überschreibbar, Abteilung, Verantwortlich, Lieferant nur bei Extern); Termin (Start, Plandauer Stunden, Ende lesbar); Sonstiges (Schlüssel vorausgefüllt, Mandant, GUID); Prozess-Icon-Gruppe Start/Pause/Stop neben Abbrechen |
+| API | `GET/POST /api/orders`, `GET /api/orders/next-key`, `GET/PATCH/DELETE /api/orders/:key`, `POST /api/orders/:key/steps` |
+| Tabelle | `orders` (`fk_site` vom Asset, `status` Default `open`); Zähler `order_number_counters` → `100000` … |
+| Löschen | erlaubt |
+
+Arten: `fault`, `planned_repair`, `unplanned_repair`, `maintenance`, `inspection`. Schlüssel sechsstellig ab `100000` je Mandant. Statuswechsel nur über Schritte (`start`, `wait`, `resume`, `complete`, `close`). Scope: eigener Hauptmandant.
 
 ### Dokumente
 
@@ -186,14 +228,21 @@ sequenceDiagram
 erDiagram
   sites ||--o{ users : fk_site
   sites ||--o{ cost_centers : fk_site
+  sites ||--o{ departments : fk_site
+  sites ||--o{ suppliers : fk_site
   sites ||--o{ employees : fk_site
   sites ||--o{ assets : fk_site
+  sites ||--o{ orders : fk_site
   sites ||--o{ settings : fk_site
   users ||--o{ user_secondary_sites : fk_user
   sites ||--o{ user_secondary_sites : fk_secondary_site
   employees |o--o| users : fk_employee
   cost_centers ||--o{ assets : fk_cost_center
   assets |o--o{ assets : fk_parent
+  assets ||--o{ orders : fk_asset
+  employees |o--o{ orders : fk_employee
+  departments |o--o{ orders : fk_department
+  suppliers |o--o{ orders : fk_supplier
 
   sites {
     uuid uid PK
@@ -219,6 +268,18 @@ erDiagram
     uuid fk_site FK
     text name
   }
+  departments {
+    uuid uid PK
+    text key
+    uuid fk_site FK
+    text name
+  }
+  suppliers {
+    uuid uid PK
+    text key
+    uuid fk_site FK
+    text name
+  }
   employees {
     uuid uid PK
     text key
@@ -235,6 +296,17 @@ erDiagram
     uuid fk_cost_center FK
     text thumbnail_path
   }
+  orders {
+    uuid uid PK
+    text key
+    uuid fk_site FK
+    text title
+    text type
+    boolean external
+    text status
+    uuid fk_asset FK
+    interval planned_duration
+  }
   settings {
     uuid uid PK
     text key
@@ -249,7 +321,6 @@ Konsistenzregeln und Constraints: [Datenkonsistenz](guidelines.md#datenkonsisten
 
 - Mobile-Login
 - Site-Umschalter
-- Aufträge (Mandant vom Asset)
 - Weitere CMMS-Fachmodule
 - Shared-Packages
 

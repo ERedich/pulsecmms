@@ -5,11 +5,14 @@ import { AssetsModule } from "./assets/assets.module";
 import { AuthModule } from "./auth/auth.module";
 import { CostCentersModule } from "./cost-centers/cost-centers.module";
 import { DbModule } from "./db/db.module";
+import { DepartmentsModule } from "./departments/departments.module";
 import { DocumentsModule } from "./documents/documents.module";
 import { EmployeesModule } from "./employees/employees.module";
 import { HealthModule } from "./health/health.module";
+import { OrdersModule } from "./orders/orders.module";
 import { SettingsModule } from "./settings/settings.module";
 import { SitesModule } from "./sites/sites.module";
+import { SuppliersModule } from "./suppliers/suppliers.module";
 import { UploadsModule } from "./uploads/uploads.module";
 import { UsersModule } from "./users/users.module";
 
@@ -24,9 +27,12 @@ import { UsersModule } from "./users/users.module";
     SitesModule,
     UsersModule,
     CostCentersModule,
+    DepartmentsModule,
+    SuppliersModule,
     EmployeesModule,
     AssetsModule,
     DocumentsModule,
+    OrdersModule,
     SettingsModule,
     UploadsModule,
     AuthModule,

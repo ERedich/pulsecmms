@@ -163,7 +163,14 @@ export function Combobox(props: ComboboxProps) {
 
   function onBlur() {
     if (filtering && query.trim() === "") {
-      props.onChange("");
+      if (props.required) {
+        const selected = props.options.find(
+          (option) => option.value === props.value,
+        );
+        setQuery(selected?.label ?? "");
+      } else {
+        props.onChange("");
+      }
     }
     closeList();
   }
@@ -246,7 +253,7 @@ export function Combobox(props: ComboboxProps) {
         commit(option);
         return;
       }
-      if (query.trim() === "") {
+      if (query.trim() === "" && !props.required) {
         props.onChange("");
         closeList();
       }
@@ -341,7 +348,7 @@ export function Combobox(props: ComboboxProps) {
           ) : null}
         </label>
         <div className="absolute inset-y-0 right-0 z-10 flex items-center pr-1">
-          {hasValue ? (
+          {hasValue && !props.required ? (
             <button
               type="button"
               className="inline-flex h-8 w-8 items-center justify-center rounded text-on-surface-variant hover:bg-surface-container hover:text-on-surface"

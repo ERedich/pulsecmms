@@ -1,5 +1,7 @@
 import { IconMenu2, IconPlus, IconSearch, IconX } from "@tabler/icons-react";
+import { Link } from "react-router-dom";
 import { useGlobalSearchControls } from "../../lib/globalSearch";
+import { setPanelTransitionDirection } from "../../lib/panelTransition";
 
 const PLACEHOLDER: Record<"lp" | "ep" | "idle", string> = {
   lp: "Daten suchen…",
@@ -63,13 +65,15 @@ export function TopNavbar({ sidebarOpen, onToggleSidebar }: TopNavbarProps) {
         ) : null}
       </div>
 
-      <button
-        type="button"
+      <Link
+        to="/orders/new"
+        viewTransition
+        onClick={() => setPanelTransitionDirection("forward")}
         className="ml-auto flex shrink-0 items-center gap-2 rounded bg-primary px-4 py-2 text-sm font-semibold text-on-primary transition-colors hover:bg-primary-container"
       >
         <IconPlus size={18} stroke={2} />
         <span>Neuer Auftrag</span>
-      </button>
+      </Link>
     </header>
   );
 }

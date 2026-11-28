@@ -1,14 +1,14 @@
 # Pulse
 
-CMMS mit Fokus auf Web und Mobile. Grundgerüst mit Login, Benutzer-, Kostenstellen- und Mitarbeiterverwaltung für den eigenen Hauptmandanten und Mandantenverwaltung.
+CMMS mit Fokus auf Web und Mobile. Grundgerüst mit Login, Benutzer-, Kostenstellen-, Abteilungs-, Lieferanten-, Mitarbeiter- und Auftragsverwaltung für den eigenen Hauptmandanten und Mandantenverwaltung.
 
 Entscheidungen und Regeln: [guidelines.md](guidelines.md) · Ist-Schnitt Web/API/DB: [slice.md](slice.md)
 
 ## Stack
 
-- `apps/web` – Vite, React, Tabler Icons (Login, Benutzer, Mandanten, Kostenstellen, Mitarbeiter)
+- `apps/web` – Vite, React, Tabler Icons (Login, Benutzer, Mandanten, Kostenstellen, Abteilungen, Lieferanten, Assets, Aufträge, Mitarbeiter)
 - `apps/mobile` – Expo (React Native), Tabler Icons
-- `apps/api` – NestJS, `pg`, Auth, User-CRUD, Site-CRUD, Cost-Center-CRUD, Employee-CRUD
+- `apps/api` – NestJS, `pg`, Auth, CRUD für Sites, Users, Cost Centers, Departments, Suppliers, Employees, Assets, Orders
 - Postgres auf dem NAS, Datenbank `pulse_dev` (Port 41631)
 
 ## Setup
@@ -39,5 +39,5 @@ pnpm dev:web
 pnpm dev:mobile
 ```
 
-- Web: `http://localhost:5173/login` · Benutzer: `/users` · Mandanten: `/sites` · Kostenstellen: `/cost-centers` · Mitarbeiter: `/employees`
+- Web: `http://localhost:5173/login` · Mandanten: `/sites` · Kostenstellen: `/cost-centers` · Abteilungen: `/departments` · Lieferanten: `/suppliers` · Aufträge: `/orders` · Mitarbeiter: `/employees` · Benutzer: `/users`
 - API: `http://0.0.0.0:3010/api/health`

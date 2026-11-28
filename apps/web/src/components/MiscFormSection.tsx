@@ -8,6 +8,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { SiteRef } from "../lib/auth";
 import { SearchableField } from "../lib/globalSearch";
 import { tokenTone } from "../lib/tokenTone";
+import { FloatingField } from "./FloatingField";
 import { FormSection } from "./FormSection";
 
 type MiscFormSectionProps = {
@@ -41,6 +42,30 @@ function SiteKeyToken(props: {
   );
 }
 
+/** Floating label shell for read-only content that is not plain text (e.g. Mandant token). */
+function FloatingDisplay(props: {
+  id: string;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="relative">
+      <div
+        id={props.id}
+        className="flex min-h-11 w-full items-center rounded border border-outline-variant bg-surface-container-lowest py-2.5 pr-3.5 pl-3.5 text-sm text-on-surface"
+      >
+        {props.children}
+      </div>
+      <label
+        htmlFor={props.id}
+        className="pointer-events-none absolute top-0 left-3 origin-left -translate-y-1/2 scale-75 bg-background px-1 text-sm font-medium text-on-surface-variant"
+      >
+        {props.label}
+      </label>
+    </div>
+  );
+}
+
 function GuidField(props: { value: string; canCopy: boolean }) {
   const [copied, setCopied] = useState(false);
 
@@ -62,28 +87,29 @@ function GuidField(props: { value: string; canCopy: boolean }) {
 
   return (
     <SearchableField texts={["GUID", props.value]}>
-      <span className="mb-1.5 block text-xs font-medium leading-4 text-on-surface-variant">
-        GUID
-      </span>
-      <div className="relative flex min-h-11 items-center rounded border border-outline-variant/70 bg-surface-container-low py-2.5 pr-10 pl-3.5">
-        <p className="min-w-0 flex-1 truncate font-mono text-sm text-on-surface">
-          {props.value}
-        </p>
-        <button
-          type="button"
-          disabled={!props.canCopy}
-          onClick={() => void copyGuid()}
-          aria-label={copied ? "GUID kopiert" : "GUID kopieren"}
-          title={copied ? "Kopiert" : "Kopieren"}
-          className="absolute inset-y-0 right-0 z-10 flex items-center pr-3 text-on-surface-variant hover:text-on-surface disabled:pointer-events-none disabled:opacity-50"
-        >
-          {copied ? (
-            <IconCheck size={16} stroke={2} className="text-primary" />
-          ) : (
-            <IconCopy size={16} stroke={2} />
-          )}
-        </button>
-      </div>
+      <FloatingField
+        id="misc-guid"
+        label="GUID"
+        value={props.value}
+        readOnly
+        inputClassName="font-mono"
+        endAdornment={
+          <button
+            type="button"
+            disabled={!props.canCopy}
+            onClick={() => void copyGuid()}
+            aria-label={copied ? "GUID kopiert" : "GUID kopieren"}
+            title={copied ? "Kopiert" : "Kopieren"}
+            className="absolute inset-y-0 right-0 z-10 flex items-center pr-3 text-on-surface-variant hover:text-on-surface disabled:pointer-events-none disabled:opacity-50"
+          >
+            {copied ? (
+              <IconCheck size={16} stroke={2} className="text-primary" />
+            ) : (
+              <IconCopy size={16} stroke={2} />
+            )}
+          </button>
+        }
+      />
     </SearchableField>
   );
 }
@@ -110,12 +136,9 @@ export function MiscFormSection(props: MiscFormSectionProps) {
       <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
         {site ? (
           <SearchableField texts={["Mandant", site.key, site.name]}>
-            <span className="mb-1.5 block text-xs font-medium leading-4 text-on-surface-variant">
-              Mandant
-            </span>
-            <div className="flex min-h-11 items-center rounded border border-outline-variant/70 bg-surface-container-low px-3.5 py-2.5">
+            <FloatingDisplay id="misc-mandant" label="Mandant">
               <SiteKeyToken site={site} />
-            </div>
+            </FloatingDisplay>
           </SearchableField>
         ) : null}
         {children}

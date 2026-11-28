@@ -222,6 +222,16 @@ export class AssetsService {
 
     await this.assertNoChildren(this.db, asset.uid);
 
+    const referencedByOrder = await this.db.query<{ uid: string }>(
+      `SELECT uid FROM orders WHERE fk_asset = $1 LIMIT 1`,
+      [asset.uid],
+    );
+    if ((referencedByOrder.rowCount ?? 0) > 0) {
+      throw new ConflictException(
+        "Asset wird noch von Aufträgen referenziert und kann nicht gelöscht werden.",
+      );
+    }
+
     await this.db.query(`DELETE FROM assets WHERE uid = $1`, [asset.uid]);
     await removeAssetThumbnailFile(asset.thumbnail_path);
     await removeRecordDocumentsDir(siteUid, "assets", asset.uid);

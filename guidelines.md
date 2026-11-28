@@ -20,7 +20,7 @@ Gemeinsame Entscheidungsgrundlage für das CMMS Pulse. Änderungen an diesen Reg
 ## Produkt
 
 - Pulse ist ein CMMS mit Fokus auf Web- und Mobile-Nutzung.
-- Aktueller Stand: Grundgerüst, Datenkonsistenz-Modell, Tabellen `sites` / `users` / `user_secondary_sites` / `cost_centers` / `employees` / `assets` (optionales Thumbnail) / `settings`, Dokumentenablage als Dateien unter `apps/api/doc` (ohne DB-Tabelle), Web-Login mit JWT, User-/Kostenstellen-/Mitarbeiter-/Asset-CRUD für den eigenen Hauptmandanten, Mandanten-CRUD für alle Sites, Dokumente für Assets, Einstellungen (Katalog + Werte). Kein Mobile-Login, kein Site-Umschalter, keine weiteren Fachmodule.
+- Aktueller Stand: Grundgerüst, Datenkonsistenz-Modell, Tabellen `sites` / `users` / `user_secondary_sites` / `cost_centers` / `departments` / `suppliers` / `employees` / `assets` (optionales Thumbnail) / `orders` / `settings`, Dokumentenablage als Dateien unter `apps/api/doc` (ohne DB-Tabelle), Web-Login mit JWT, User-/Kostenstellen-/Abteilungs-/Lieferanten-/Mitarbeiter-/Asset-/Auftrags-CRUD für den eigenen Hauptmandanten, Mandanten-CRUD für alle Sites, Dokumente für Assets, Einstellungen (Katalog + Werte). Kein Mobile-Login, kein Site-Umschalter.
 
 ## Stack
 
@@ -64,14 +64,14 @@ Interne Namen gelten nur in Gesprächen und in diesem Dokument. Sie lösen keine
 
 - Höhe `h-16`, volle Breite, Unterkante, `px-3`, vertikal zentriert. Sie sitzt direkt unter der Navbar. Die Tabelle schließt ohne Abstand darunter an.
 - Reihenfolge von links: Titelblock, senkrechter Divider, Aktionen. Ein Hinweis oder Fehler steht daneben, erneut durch einen Divider getrennt, einzeilig gekürzt, der volle Text im `title`.
-- Der Titelblock ist in LP und EP gleich breit (`w-52`), damit Divider und Aktionen beim Wechsel nicht springen. Titel: `text-lg leading-6 font-semibold`. Überlanger Titel wird gekürzt.
-- LP-Titel ist der Name der Entität („Benutzer“). Daneben steht die Anzahl der **sichtbaren** Datensätze in eckigen Klammern, z. B. `[12]`, baseline-bündig, `text-sm font-semibold`, gedämpfte Farbe. Während des Ladens entfällt der Count.
+- Der Titelblock ist in LP und EP gleich breit (`w-80`), damit Divider und Aktionen beim Wechsel nicht springen. Titel: `text-lg leading-6 font-semibold`. Überlanger Titel wird gekürzt. Optional ein Badge neben dem Titel (z. B. Auftragsstatus), ohne zusätzliches Label.
+- LP-Titel ist der Name der Entität („Benutzer“). Die Anzahl der **sichtbaren** Datensätze gehört zum Titel, direkt daneben in eckigen Klammern, z. B. `[12]`, baseline-bündig, `text-sm font-semibold`, gedämpfte Farbe. Während des Ladens entfällt der Count.
 - EP-Titel ist „{Entität} anlegen“ oder „{Entität} bearbeiten“. Kein Count, kein Untertitel.
-- **Zurück:** `IconArrowLeft` (18px, `aria-label="Zurück"`) links neben dem Titel, innerhalb des `w-52`-Blocks. Sichtbar nach einem Sprung **LP → EP** derselben App oder **App → App** (App = erstes Pfadsegment; `assets` und `asset-tree` sind zwei Apps). Klick = Browser-Zurück (`navigate(-1)`). Nicht sichtbar: erste Ansicht nach Login, nach Reload, nach Rückkehr per Abbrechen/Speichern und schließen/Zurück. Ausnahme von „keine Icon-only-Aktionen“.
+- **Zurück:** `IconArrowLeft` (18px) links neben dem Titel, innerhalb des `w-80`-Blocks. Pfeil, Titel und Count sind gemeinsam der Zurück-Button (`aria-label` „Zurück: {Titel} [{Count}]“). Sichtbar nach einem Sprung **LP → EP** derselben App oder **App → App** (App = erstes Pfadsegment; `assets` und `asset-tree` sind zwei Apps). Klick = Browser-Zurück (`navigate(-1)`). Nicht sichtbar: erste Ansicht nach Login, nach Reload, nach Rückkehr per Abbrechen/Speichern und schließen/Zurück. Ausnahme von „keine Icon-only-Aktionen“.
 
 ### Aktionen
 
-Eigenständige Buttons, keine Icon-only-Aktionen (Ausnahmen: Zurück in der Optionsleiste; X-Segment der Speichern-Gruppe). Höhe `h-9`, `text-sm font-semibold`, Icon 18px, `rounded`, Abstand `gap-1.5`.
+Eigenständige Buttons, keine Icon-only-Aktionen (Ausnahmen: Zurück in der Optionsleiste; X-Segment der Speichern-Gruppe; Auftrags-Prozessgruppe Start/Pause/Stop). Höhe `h-9`, `text-sm font-semibold`, Icon 18px, `rounded`, Abstand `gap-1.5`.
 
 - **Primary** (Neu, Speichern-Gruppe): Fläche und Rahmen in Primary, Hover `primary-container`. Nicht die Grün-/Secondary-Farbe.
 - **Neutral** (Bearbeiten, Abbrechen): Outline auf `surface`, Hover `surface-container-low`.
@@ -164,7 +164,7 @@ Nur diese App. Das Muster oben gilt für alle; die Felder nicht.
 - EP-Gruppen: **Basis Informationen** (`IconBuilding`: Schlüssel, Name), **Sonstiges** (`IconPalette`: Farbcode, GUID). Kein Mandant-Feld (`sites` ohne `fk_site`). Schema-Pflicht: Schlüssel, Name und Farbcode (`#RRGGBB`). Color-Picker und Hex-Feld sind synchron; Default beim Anlegen `#2563EB`.
 - Sichtbar und pflegbar sind alle Sites (`sites` ohne `fk_site`). Keine Rollenprüfung.
 - `colorCode` steckt auch in `SiteRef` (Login, Session, Benutzer-Antworten) und steuert das Token in **Sonstiges** sowie die Nebenmandanten-Tokens in der Benutzer-LP.
-- Löschen ist verboten, solange die Site als `users.fk_site`, `user_secondary_sites.fk_site`, `user_secondary_sites.fk_secondary_site`, `cost_centers.fk_site`, `employees.fk_site`, `assets.fk_site` oder `settings.fk_site` referenziert wird (`409`).
+- Löschen ist verboten, solange die Site als `users.fk_site`, `user_secondary_sites.fk_site`, `user_secondary_sites.fk_secondary_site`, `cost_centers.fk_site`, `departments.fk_site`, `suppliers.fk_site`, `employees.fk_site`, `assets.fk_site`, `orders.fk_site` oder `settings.fk_site` referenziert wird (`409`).
 - Ändern eines referenzierten Mandanten bleibt erlaubt (FKs zeigen auf `uid`). Bei Schlüsseländerung werden USS-Zuordnungsschlüssel mitgezogen, bei denen diese Site der Nebenmandant ist.
 - Speichert man den Haupt- oder einen Nebenmandanten der laufenden Session, wird die angezeigte Session mitgezogen.
 
@@ -193,7 +193,38 @@ Nur diese App. Das Muster oben gilt für alle; die Felder nicht.
 - Typwechsel nur, solange keine Kinder existieren (`409`).
 - Sichtbar und pflegbar sind nur Assets mit `assets.fk_site` = Hauptmandant des Aufrufers (JWT `siteUid`). Neue Datensätze erhalten immer dieses `fk_site`.
 - Navigation und Anzeige laufen über `key`; `uid` nur in **Sonstiges**.
-- Löschen ist verboten, solange Kinder (`fk_parent`) darauf zeigen (`409`). Mandanten-Löschen bleibt verboten, solange `assets.fk_site` darauf zeigt (`409`). Kostenstellen-Löschen bleibt verboten, solange `assets.fk_cost_center` darauf zeigt (`409`).
+- Löschen ist verboten, solange Kinder (`fk_parent`) oder Aufträge (`orders.fk_asset`) darauf zeigen (`409`). Mandanten-Löschen bleibt verboten, solange `assets.fk_site` darauf zeigt (`409`). Kostenstellen-Löschen bleibt verboten, solange `assets.fk_cost_center` darauf zeigt (`409`).
+
+### Referenz: Abteilungen
+
+Nur diese App. Das Muster oben gilt für alle; die Felder nicht.
+
+- LP-Spalten: Schlüssel, Name. Standardsortierung Schlüssel aufsteigend.
+- EP-Gruppen: **Basis Informationen** (`IconBuildingCommunity`: Schlüssel, Name), **Sonstiges** (`IconDots`: Mandant-Token, GUID). Schema-Pflicht: Schlüssel und Name. Mandant nicht wählbar und keine LP-Spalte.
+- Sichtbar und pflegbar sind nur Abteilungen mit `departments.fk_site` = Hauptmandant des Aufrufers. Neue Datensätze erhalten immer dieses `fk_site`.
+- Löschen ist verboten, solange `orders.fk_department` darauf zeigt (`409`).
+
+### Referenz: Lieferanten
+
+Nur diese App. Das Muster oben gilt für alle; die Felder nicht.
+
+- LP-Spalten: Schlüssel, Name, Ort. Standardsortierung Schlüssel aufsteigend.
+- EP-Gruppen: **Basis Informationen** (`IconTruck`: Schlüssel, Name), **Adresse** (`IconMapPin`: Straße, PLZ, Ort, Land), **Sonstiges** (`IconDots`: Mandant-Token, GUID). Schema-Pflicht: Schlüssel und Name. Adresse optional.
+- Sichtbar und pflegbar sind nur Lieferanten mit `suppliers.fk_site` = Hauptmandant des Aufrufers. Neue Datensätze erhalten immer dieses `fk_site`.
+- Löschen ist verboten, solange `orders.fk_supplier` darauf zeigt (`409`).
+
+### Referenz: Aufträge
+
+Nur diese App. Abweichung: Status nur über Prozessschritte, nicht über das Formular.
+
+- LP-Spalten: Schlüssel, Bezeichnung, Art, Status, Vergabe, Asset, Abteilung, Verantwortlich, Lieferant, Start, Ende. Standardsortierung geplanter Start absteigend. Art und Status als Pastell-Chips (nur UI).
+- EP-Gruppen: **Auftrag** (`IconClipboardList`: Bezeichnung, Art, Vergabe als Badge-Toggle Intern/Extern), **Zuordnung** (`IconLink`: Asset Pflicht, Kostenstelle Pflicht — beim Asset-Wechsel vom Asset vorbelegt, überschreibbar; Abteilung, Verantwortlich, Lieferant nur bei Extern), **Termin** (`IconCalendarEvent`: Start, Plandauer Stunden, Ende lesbar), **Sonstiges** (Schlüssel nur lesbar, vorausgefüllt mit nächster Nummer; Mandant; GUID).
+- Status als Badge ohne Label im App-Titel (Optionsleiste), nicht im Formular.
+- LP zusätzlich Kostenstelle.
+- Schlüssel vergibt das System fortlaufend (sechsstellig ab `100000` je Mandant). Anlegen setzt Status `open`. Navbar „Neuer Auftrag“ und LP **Neu** öffnen `/orders/new`. `fk_site` kommt vom Asset.
+- Prozess-Steuerung im EP neben Abbrechen: Icon-only-Gruppe Start (Pastellgrün) / Pause (Pastellgelb) / Stop (Pastellrot). Sichtbar in Anlegen und Bearbeiten; vor dem ersten Speichern und bei ungespeicherten Änderungen deaktiviert. Start → `start` oder `resume`, Pause → `wait`, Stop → `complete` oder `close`. Nicht erlaubte Schritte sind deaktiviert. Schritte speichern das Formular nicht.
+- Typ-Codes: `fault` Störung, `planned_repair` Geplante Instandsetzung, `unplanned_repair` Ungeplante Instandsetzung, `maintenance` Wartung, `inspection` Inspektion.
+- Status-Codes: `planning` Planung, `open` Offen, `started` Gestartet, `waiting` Warten, `resumed` Aufgenommen, `done` Erledigt, `closed` Beendet.
 
 ### Referenz: Baumstruktur
 
@@ -223,7 +254,7 @@ Nur diese App. Das Muster oben gilt für alle; die Felder nicht.
 - EP-Gruppen: **Basis Informationen** (`IconIdBadge2`: Schlüssel, Vorname, Nachname), **Sonstiges** (`IconDots`: Mandant-Token, GUID). Schema-Pflicht: Schlüssel, Vorname und Nachname. Mandant nicht wählbar und keine LP-Spalte.
 - Sichtbar und pflegbar sind nur Mitarbeiter mit `employees.fk_site` = Hauptmandant des Aufrufers (JWT `siteUid`). Neue Datensätze erhalten immer dieses `fk_site`.
 - Navigation und Anzeige laufen über `key`; `uid` nur in **Sonstiges**.
-- Löschen ist verboten, solange `users.fk_employee` darauf zeigt (`409`). Mandanten-Löschen bleibt verboten, solange `employees.fk_site` darauf zeigt (`409`).
+- Löschen ist verboten, solange `users.fk_employee` oder `orders.fk_employee` darauf zeigt (`409`). Mandanten-Löschen bleibt verboten, solange `employees.fk_site` darauf zeigt (`409`).
 
 ### Referenz: Einstellungen
 
@@ -249,7 +280,7 @@ Dieselbe Fachlogik wie Web. Apps, LP, EP und Aktionen folgen den [App Guidelines
 pulse/
   apps/
     api/      NestJS API (+ db/migrations)
-    web/      Vite React Web (Login, Benutzer, Mandanten, Kostenstellen, Assets, Baumstruktur, Dokumente, Mitarbeiter, Einstellungen)
+    web/      Vite React Web (Login, Benutzer, Mandanten, Kostenstellen, Abteilungen, Lieferanten, Assets, Baumstruktur, Dokumente, Aufträge, Mitarbeiter, Einstellungen)
     mobile/   Expo React Native
   DESIGN_pulse.md
   guidelines.md
@@ -263,7 +294,7 @@ pulse/
 - **Entwicklungsdatenbank:** `pulse_dev`
 - **Anlage:** `CREATE DATABASE pulse_dev` mit Server-Defaults, nur wenn die DB noch nicht existiert. Kein `DROP`.
 - **Encoding:** nach Anlage prüfen; muss `UTF8` sein. Abweichung → Abbruch und Rückfrage, kein stilles Umbauen.
-- **Inhalt (aktuell):** Extension `pgcrypto`; Tabellen `sites`, `users`, `user_secondary_sites`, `cost_centers`, `employees`, `assets` (inkl. optionalem `thumbnail_path`), `settings`; Tracking `schema_migrations`. Keine Dokumenten-Tabelle. Datei-Uploads unter `apps/api/uploads/` (Thumbnails) und `apps/api/doc/` (Dokumente), beide nicht im Git.
+- **Inhalt (aktuell):** Extension `pgcrypto`; Tabellen `sites`, `users`, `user_secondary_sites`, `cost_centers`, `departments`, `suppliers`, `employees`, `assets` (inkl. optionalem `thumbnail_path`), `orders`, `order_number_counters`, `settings`; Tracking `schema_migrations`. Keine Dokumenten-Tabelle. Datei-Uploads unter `apps/api/uploads/` (Thumbnails) und `apps/api/doc/` (Dokumente), beide nicht im Git.
 - **App-Zugriff:** `DATABASE_URL` zeigt auf `/pulse_dev`. Wartung/Anlage über `POSTGRES_ADMIN_URL` auf die Datenbank `postgres`.
 - **ORM:** keines. SQL-Migrationen unter `apps/api/db/migrations/`, Zugriff über `pg`.
 - **Migrationen:** `pnpm --filter @pulse/api db:migrate` · Seed: `pnpm --filter @pulse/api db:seed`
@@ -281,15 +312,19 @@ pulse/
   - Mandanten steuern Lese- und Schreibzugriff: sichtbar und pflegbar sind Datensätze mit `fk_site` auf einen Mandanten, zu dem der Benutzer Zugang hat.
   - **Hauptmandant:** jeder User hat genau eine Site über `users.fk_site` (1:1). Im Normalfall Zugang nur zu diesem Mandanten.
   - **Nebenmandant:** zusätzliche Sites über `user_secondary_sites` (1:n), gepflegt im Feld Nebenmandanten. Erweitert den Zugang um genau diese Sites; sie sind nicht der Default für neue Records.
-  - Neue Datensätze erhalten das `fk_site` des Hauptmandanten des anlegenden Benutzers. Ausnahme **Aufträge** (noch nicht umgesetzt): der Auftrag übernimmt den Mandanten des zugehörigen Assets.
+  - Neue Datensätze erhalten das `fk_site` des Hauptmandanten des anlegenden Benutzers. Ausnahme **Aufträge**: der Auftrag übernimmt den Mandanten des zugehörigen Assets.
   - Ausnahme App **Mandanten:** alle Sites sind sichtbar und pflegbar (siehe Site-CRUD).
 - Abgesprochenes Schema (Kurzform):
   - `sites(uid, key, name, color_code, created_at, updated_at)` mit Check `color_code ~ '^#[0-9A-Fa-f]{6}$'`
   - `users(uid, key, fk_site, fk_employee, login_name, first_name, last_name, password_hash, …)` mit `UNIQUE(fk_site, key)`, `UNIQUE(fk_site, login_name)` und partieller Unique auf `fk_employee`
   - `user_secondary_sites(uid, key, fk_site, fk_user, fk_secondary_site, …)` mit `UNIQUE(fk_user, fk_secondary_site)`
   - `cost_centers(uid, key, fk_site, name, created_at, updated_at)` mit `UNIQUE(fk_site, key)`
+  - `departments(uid, key, fk_site, name, created_at, updated_at)` mit `UNIQUE(fk_site, key)`
+  - `suppliers(uid, key, fk_site, name, street, postal_code, city, country, created_at, updated_at)` mit `UNIQUE(fk_site, key)`; Adressfelder optional
   - `employees(uid, key, fk_site, first_name, last_name, created_at, updated_at)` mit `UNIQUE(fk_site, key)`
   - `assets(uid, key, fk_site, type, fk_parent, fk_cost_center, serial_number, manufacturer, thumbnail_path, created_at, updated_at)` mit `UNIQUE(fk_site, key)`, Check auf `type`, Check `type = location OR fk_parent IS NOT NULL` (Standort darf Wurzel sein; Rangregel Eltern/Kind in der API)
+  - `orders(uid, key, fk_site, title, type, external, status, fk_asset, fk_cost_center, fk_employee, fk_department, fk_supplier, planned_start, planned_duration, created_at, updated_at)` mit `UNIQUE(fk_site, key)`, Checks auf `type`/`status`/`planned_duration > 0` und `(external OR fk_supplier IS NULL)`; `planned_end` = `planned_start + planned_duration` (in der API berechnet); `key` systemseitig sechsstellig ab `100000`; `fk_cost_center` Pflicht
+  - `order_number_counters(fk_site PK → sites ON DELETE CASCADE, next_value Default 100000)` für die fortlaufende Auftragsnummer je Mandant
   - `settings(uid, key, fk_site, value jsonb, created_at, updated_at)` mit partiellen Uniques `(key)` wo `fk_site IS NULL` und `(fk_site, key)` wo `fk_site IS NOT NULL`; Katalog-Metadaten nur im Code
 - **User-CRUD (abgesprochen):**
   - Sichtbar und pflegbar sind nur Benutzer mit `users.fk_site` = Hauptmandant des Aufrufers (JWT `siteUid`).
@@ -302,27 +337,47 @@ pulse/
   - Sichtbar und pflegbar sind alle Mandanten (`sites`).
   - Felder: `key`, `name`, `color_code` (alle Pflicht; `key` global eindeutig; `color_code` Hex `#RRGGBB`, speichern als Uppercase).
   - `SiteRef` in Auth/User-Antworten enthält `colorCode`.
-  - Löschen nur, wenn keine Referenz in `users.fk_site`, `user_secondary_sites.fk_site`, `user_secondary_sites.fk_secondary_site`, `cost_centers.fk_site`, `employees.fk_site`, `assets.fk_site` oder `settings.fk_site` existiert; sonst `409`.
+  - Löschen nur, wenn keine Referenz in `users.fk_site`, `user_secondary_sites.fk_site`, `user_secondary_sites.fk_secondary_site`, `cost_centers.fk_site`, `departments.fk_site`, `suppliers.fk_site`, `employees.fk_site`, `assets.fk_site`, `orders.fk_site` oder `settings.fk_site` existiert; sonst `409`.
   - Bei Schlüsseländerung: USS-`key` der Zuordnungen mit `fk_secondary_site` = dieser Site werden auf `USS-{userKey}-{siteKey}` aktualisiert.
 - **Kostenstellen-CRUD (abgesprochen):**
   - Sichtbar und pflegbar sind nur Kostenstellen mit `cost_centers.fk_site` = Hauptmandant des Aufrufers (JWT `siteUid`).
   - Felder: `key`, `name` (beide Pflicht; `key` eindeutig je Mandant).
   - Neue Datensätze erhalten immer `fk_site` des Aufrufers (nicht wählbar).
-  - Löschen nur, wenn kein `assets.fk_cost_center` darauf zeigt; sonst `409`.
+  - Löschen nur, wenn kein `assets.fk_cost_center` und kein `orders.fk_cost_center` darauf zeigt; sonst `409`.
+- **Abteilungen-CRUD (abgesprochen):**
+  - Sichtbar und pflegbar sind nur Abteilungen mit `departments.fk_site` = Hauptmandant des Aufrufers (JWT `siteUid`).
+  - Felder: `key`, `name` (beide Pflicht; `key` eindeutig je Mandant).
+  - Neue Datensätze erhalten immer `fk_site` des Aufrufers (nicht wählbar).
+  - Löschen nur, wenn kein `orders.fk_department` darauf zeigt; sonst `409`.
+- **Lieferanten-CRUD (abgesprochen):**
+  - Sichtbar und pflegbar sind nur Lieferanten mit `suppliers.fk_site` = Hauptmandant des Aufrufers (JWT `siteUid`).
+  - Felder: `key`, `name` (Pflicht); `street`, `postal_code`, `city`, `country` (optional; leer → `NULL`).
+  - Neue Datensätze erhalten immer `fk_site` des Aufrufers (nicht wählbar).
+  - Löschen nur, wenn kein `orders.fk_supplier` darauf zeigt; sonst `409`.
 - **Mitarbeiter-CRUD (abgesprochen):**
   - Sichtbar und pflegbar sind nur Mitarbeiter mit `employees.fk_site` = Hauptmandant des Aufrufers (JWT `siteUid`).
   - Felder: `key`, `first_name`, `last_name` (alle Pflicht; `key` eindeutig je Mandant).
   - Neue Datensätze erhalten immer `fk_site` des Aufrufers (nicht wählbar).
-  - Löschen nur, wenn kein `users.fk_employee` darauf zeigt; sonst `409`.
+  - Löschen nur, wenn kein `users.fk_employee` und kein `orders.fk_employee` darauf zeigt; sonst `409`.
 - **Asset-CRUD (abgesprochen):**
   - Sichtbar und pflegbar sind nur Assets mit `assets.fk_site` = Hauptmandant des Aufrufers (JWT `siteUid`).
   - Felder: `key`, `type` (Pflicht), `parentKey` (Pflicht außer Standort → `null`), `costCenterKey` (Pflicht), `serialNumber`, `manufacturer` (optional; leer → `NULL`), `thumbnailUrl` (nur Antwort; optional).
   - `type`: `location` | `building` | `area` | `assembly` | `maintenance_object`.
   - Hierarchie: Eltern darf nur gleiche oder tiefere Stufe hosten (Standort…Instandhaltungsobjekt). Eltern-Asset (Label Typ) bei Standort optional; bei allen anderen Arten Pflicht. Keine Zyklen über das Eltern-Asset.
-  - Typwechsel nur ohne Kinder; Löschen nur ohne Kinder; sonst `409`.
+  - Typwechsel nur ohne Kinder; Löschen nur ohne Kinder und ohne `orders.fk_asset`; sonst `409`.
   - Thumbnail-Datei unter `uploads/assets/{uid}.{ext}`; `thumbnail_path` in der DB; öffentliche Auslieferung `GET /api/uploads/assets/:filename`.
   - Dokumente unter `doc/{siteUid}/assets/{assetUid}/` (ohne DB); beim Asset-Löschen wird das Verzeichnis entfernt.
   - Neue Datensätze erhalten immer `fk_site` des Aufrufers (nicht wählbar).
+- **Aufträge-CRUD (abgesprochen):**
+  - Sichtbar und pflegbar sind nur Aufträge mit `orders.fk_site` = Hauptmandant des Aufrufers (JWT `siteUid`).
+  - Pflicht: `title`, `type`, `assetKey`, `costCenterKey` (oder Default vom Asset), `plannedStart` (Default jetzt), `plannedDurationHours` (Default 24, `> 0`). `external` boolean (Default intern/`false`).
+  - `key` vergibt das System fortlaufend je Mandant als sechsstellige Zahl ab `100000` über `order_number_counters`; nicht im Create/Update-Body, nicht änderbar. Vorschau `GET /api/orders/next-key`.
+  - `type`: `fault` | `planned_repair` | `unplanned_repair` | `maintenance` | `inspection` (Labels nur UI).
+  - `status`: `planning` | `open` | `started` | `waiting` | `resumed` | `done` | `closed`. Anlegen setzt immer `open`. Status nicht per Formular, nur über Prozessschritte.
+  - `fk_site` kommt vom Asset (Asset muss zum Hauptmandanten des Aufrufers gehören). `fk_cost_center` Pflicht: aus `costCenterKey` oder, wenn leer/fehlend, vom Asset. Optional: `employeeKey`, `departmentKey`; `supplierKey` nur bei `external = true`, sonst geleert.
+  - `planned_end` = `planned_start + planned_duration` (API-Antwort, nicht schreibbar).
+  - Prozessschritte `POST /api/orders/:key/steps` mit `{ step }`: `start` (Planung/Offen → Gestartet), `wait` (Gestartet/Aufgenommen → Warten), `resume` (Warten → Aufgenommen), `complete` (Gestartet/Aufgenommen/Warten → Erledigt), `close` (Erledigt → Beendet). Unerlaubt → `409`.
+  - Löschen erlaubt; referenzierte Stammdaten blockieren ihrerseits mit `409`.
 - **Dokumente (abgesprochen):**
   - Keine Tabelle; Dateien unter `apps/api/doc/`. Root: `documentStorageDir()`.
   - Nur App `assets` dokumententauglich.
@@ -379,6 +434,18 @@ Belegt durch andere Projekte: Vereinsmanager API `3001`, Redex API `3002`.
   - `GET /api/cost-centers/:key` — eine Kostenstelle
   - `PATCH /api/cost-centers/:key` — bearbeiten
   - `DELETE /api/cost-centers/:key` — löschen (bei Referenz `409`)
+- Abteilungen-CRUD (Bearer JWT, Antworten mit `uid`):
+  - `GET /api/departments` — Liste des eigenen Hauptmandanten
+  - `POST /api/departments` — anlegen (`key`, `name`)
+  - `GET /api/departments/:key` — eine Abteilung
+  - `PATCH /api/departments/:key` — bearbeiten
+  - `DELETE /api/departments/:key` — löschen (bei Referenz `409`)
+- Lieferanten-CRUD (Bearer JWT, Antworten mit `uid`):
+  - `GET /api/suppliers` — Liste des eigenen Hauptmandanten
+  - `POST /api/suppliers` — anlegen (`key`, `name`, Adresse optional)
+  - `GET /api/suppliers/:key` — ein Lieferant
+  - `PATCH /api/suppliers/:key` — bearbeiten
+  - `DELETE /api/suppliers/:key` — löschen (bei Referenz `409`)
 - Mitarbeiter-CRUD (Bearer JWT, Antworten mit `uid`):
   - `GET /api/employees` — Liste des eigenen Hauptmandanten
   - `POST /api/employees` — anlegen (`key`, `firstName`, `lastName`)
@@ -392,7 +459,15 @@ Belegt durch andere Projekte: Vereinsmanager API `3001`, Redex API `3002`.
   - `PATCH /api/assets/:key` — bearbeiten
   - `POST /api/assets/:key/thumbnail` — Thumbnail hochladen (multipart Feld `file`)
   - `DELETE /api/assets/:key/thumbnail` — Thumbnail entfernen
-  - `DELETE /api/assets/:key` — löschen (bei Kindern `409`)
+  - `DELETE /api/assets/:key` — löschen (bei Kindern oder Aufträgen `409`)
+- Aufträge-CRUD (Bearer JWT, Antworten mit `uid`, `plannedEnd`, `allowedSteps`):
+  - `GET /api/orders` — Liste des eigenen Hauptmandanten
+  - `GET /api/orders/next-key` — nächste Auftragsnummer ohne Vergabe (`{ key }`)
+  - `POST /api/orders` — anlegen (`title`, `type`, `external`, `assetKey`, optional `costCenterKey` sonst vom Asset, optionale Zuordnungen, `plannedStart`, `plannedDurationHours`); `key` systemseitig; Status immer `open`
+  - `GET /api/orders/:key` — ein Auftrag
+  - `PATCH /api/orders/:key` — bearbeiten (kein Status)
+  - `POST /api/orders/:key/steps` — Prozessschritt (`{ step }`)
+  - `DELETE /api/orders/:key` — löschen
 - Uploads (öffentlich lesbar):
   - `GET /api/uploads/assets/:filename` — Asset-Thumbnail-Datei
 - Dokumente (Bearer JWT):
@@ -409,13 +484,12 @@ Belegt durch andere Projekte: Vereinsmanager API `3001`, Redex API `3002`.
 
 ## Web (aktuell)
 
-- Login, danach Start auf `/sites`. Sidebar nur mit den gebauten Apps: „Mandanten“ unter `/sites`, „Kostenstellen“ unter `/cost-centers`, „Assets“ unter `/assets`, „Baumstruktur“ unter `/asset-tree`, „Dokumente“ unter `/documents`, „Mitarbeiter“ unter `/employees`, „Benutzer“ unter `/users`, „Einstellungen“ unter `/settings`. Jeweils **LP** (Liste) und **EP** (Anlegen/Bearbeiten per Doppelklick); Baumstruktur und Dokumente sind nur LP; Einstellungen haben Reiter statt CRUD und nur ein Bearbeiten-EP. Dokumente mit Datensatz unter `/documents/assets/:key` (Hochladen). Globale Suche filtert die Liste und hebt im Editor passende Felder hervor.
+- Login, danach Start auf `/sites`. Sidebar: „Mandanten“, „Kostenstellen“, „Abteilungen“, „Lieferanten“, „Assets“, „Baumstruktur“, „Dokumente“, „Aufträge“, „Mitarbeiter“, „Benutzer“, „Einstellungen“. Jeweils **LP** und **EP** (Doppelklick); Baumstruktur und Dokumente nur LP; Einstellungen mit Reitern und Bearbeiten-EP. Navbar „Neuer Auftrag“ öffnet `/orders/new`. Globale Suche filtert die Liste und hebt im Editor passende Felder hervor.
 
 ## Nächste Schritte (nur nach Absprache)
 
 - Mobile Login
 - Passwort-vergessen
 - Site-Umschalter
-- Aufträge übernehmen den Mandanten des Assets
 - CMMS-Domänenmodule
 - Shared-Packages bei Bedarf

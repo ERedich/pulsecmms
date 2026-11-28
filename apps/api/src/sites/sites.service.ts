@@ -216,6 +216,30 @@ export class SitesService {
       return true;
     }
 
+    const departments = await this.db.query<{ uid: string }>(
+      `SELECT uid FROM departments WHERE fk_site = $1 LIMIT 1`,
+      [siteUid],
+    );
+    if ((departments.rowCount ?? 0) > 0) {
+      return true;
+    }
+
+    const suppliers = await this.db.query<{ uid: string }>(
+      `SELECT uid FROM suppliers WHERE fk_site = $1 LIMIT 1`,
+      [siteUid],
+    );
+    if ((suppliers.rowCount ?? 0) > 0) {
+      return true;
+    }
+
+    const orders = await this.db.query<{ uid: string }>(
+      `SELECT uid FROM orders WHERE fk_site = $1 LIMIT 1`,
+      [siteUid],
+    );
+    if ((orders.rowCount ?? 0) > 0) {
+      return true;
+    }
+
     const settings = await this.db.query<{ uid: string }>(
       `SELECT uid FROM settings WHERE fk_site = $1 LIMIT 1`,
       [siteUid],
