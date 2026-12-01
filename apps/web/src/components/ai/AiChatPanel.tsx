@@ -24,6 +24,8 @@ const EXAMPLE_PROMPTS = [
   "Durchsuche die Dokumente nach Handbüchern.",
 ];
 
+const DRAWER_MS = 200;
+
 type AiChatPanelProps = {
   open: boolean;
   onClose: () => void;
@@ -58,9 +60,20 @@ export function AiChatPanel({ open, onClose }: AiChatPanelProps) {
   });
 
   const [input, setInput] = useState("");
+  const [blocking, setBlocking] = useState(open);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const busy = status === "submitted" || status === "streaming";
+
+  useEffect(() => {
+    if (open) {
+      setBlocking(true);
+      return;
+    }
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = window.setTimeout(() => setBlocking(false), reduced ? 0 : DRAWER_MS);
+    return () => window.clearTimeout(timer);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -120,10 +133,11 @@ export function AiChatPanel({ open, onClose }: AiChatPanelProps) {
   return (
     <div
       className={[
-        "fixed inset-0 z-[120] flex justify-end lg:left-72",
-        open ? "pointer-events-auto" : "pointer-events-none invisible",
+        "fixed inset-0 z-[120] flex justify-end overflow-hidden lg:left-72",
+        open || blocking ? "pointer-events-auto" : "pointer-events-none",
       ].join(" ")}
       aria-hidden={!open}
+      inert={!open}
       role="dialog"
       aria-modal={open}
       aria-label="Pulse KI"
@@ -131,11 +145,20 @@ export function AiChatPanel({ open, onClose }: AiChatPanelProps) {
       <button
         type="button"
         aria-label="KI-Chat schließen"
-        className="absolute inset-0 bg-black/35 lg:bg-black/20"
+        className={[
+          "absolute inset-0 bg-black/35 transition-opacity duration-200 ease-out motion-reduce:transition-none lg:bg-black/20",
+          open ? "opacity-100" : "opacity-0",
+        ].join(" ")}
         onClick={onClose}
       />
 
-      <section className="relative z-[1] flex h-full w-full max-w-2xl flex-col border-l border-outline-variant/70 bg-surface shadow-2xl">
+      <section
+        className={[
+          "relative z-[1] flex h-full w-full max-w-2xl flex-col border-l border-outline-variant/70 bg-surface shadow-2xl",
+          "transition-[transform,translate] duration-200 ease-out motion-reduce:transition-none",
+          open ? "translate-x-0" : "translate-x-full",
+        ].join(" ")}
+      >
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-outline-variant/70 px-4">
           <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-primary">
             <IconSparkles size={18} stroke={1.75} />

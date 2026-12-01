@@ -83,13 +83,14 @@ export function OrderProcessButtonGroup({
   });
 
   // Unsaved create form: show a disabled Start as affordance.
+  const startAction = ACTION_DEFS[0];
   const items =
     visible.length > 0
       ? visible
-      : disabled
+      : disabled && startAction
         ? [
             {
-              ...ACTION_DEFS[0],
+              ...startAction,
               step: null as OrderStep | null,
             },
           ]

@@ -20,7 +20,7 @@ Gemeinsame Entscheidungsgrundlage für das CMMS Pulse. Änderungen an diesen Reg
 ## Produkt
 
 - Pulse ist ein CMMS mit Fokus auf Web- und Mobile-Nutzung.
-- Aktueller Stand: Grundgerüst, Datenkonsistenz-Modell, Tabellen `sites` / `users` / `user_secondary_sites` / `cost_centers` / `departments` / `suppliers` / `employees` / `assets` (optionales Thumbnail) / `orders` / `settings`, Dokumentenablage als Dateien unter `apps/api/doc` (ohne DB-Tabelle), Web-Login mit JWT, User-/Kostenstellen-/Abteilungs-/Lieferanten-/Mitarbeiter-/Asset-/Auftrags-CRUD für den eigenen Hauptmandanten, Mandanten-CRUD für alle Sites, Dokumente für Assets, Einstellungen (Katalog + Werte). Kein Mobile-Login, kein Site-Umschalter.
+- Aktueller Stand: Grundgerüst, Datenkonsistenz-Modell, Tabellen `sites` / `users` / `user_secondary_sites` / `cost_centers` / `departments` / `suppliers` / `employees` / `assets` (optionales Thumbnail) / `orders` / `settings`, Dokumentenablage als Dateien unter `apps/api/doc` (ohne DB-Tabelle), Web-Login mit JWT, User-/Kostenstellen-/Abteilungs-/Lieferanten-/Mitarbeiter-/Asset-/Auftrags-CRUD für den eigenen Hauptmandanten, Mandanten-CRUD für alle Sites, Dokumente für Assets, Einstellungen (Katalog + Werte). Mobile: Login und die Flächen Assets, Baumstruktur, Aufträge. Kein Site-Umschalter.
 
 ## Stack
 
@@ -272,7 +272,13 @@ Nur diese App. Abweichung vom Standard-LP/EP.
 
 Dieselbe Fachlogik wie Web. Apps, LP, EP und Aktionen folgen den [App Guidelines](#app-guidelines). Eine Abweichung steht ausdrücklich in diesem Abschnitt.
 
+- **Flächen (erste Version):** Login, danach drei Tabs **Assets**, **Baumstruktur**, **Aufträge**. Keine Sidebar, kein Site-Umschalter, keine übrigen Apps. Nach Login Start auf Assets. **Abmelden** im Listen-Kopf, mit Bestätigung.
+- **Session:** JWT in `expo-secure-store` nur bei „Angemeldet bleiben“. Sonst nur im Speicher bis zum App-Ende. `401` wirft zur Anmeldung zurück. API über `EXPO_PUBLIC_API_URL`.
+- **Listen:** einzeilige Zeilen über die volle Breite, keine Karten, keine Tabelle. Sortierung über ein Menü (dieselben Spalten wie Web, Locale `de`, neue Spalte aufsteigend). Eine Suche „Daten suchen…“. Keine Spaltenfilter, keine Mehrfachauswahl. Tippen wählt genau eine Zeile (erneut hebt auf). **Neu**, **Bearbeiten**, **Löschen** bleiben sichtbar (Baum: **Aufklappen**, **Zuklappen**, **Bearbeiten**).
 - **Doppel-Tap** auf eine Zeile ist identisch mit **Doppelklick** auf Web: das EP dieser Zeile öffnet sich (Forward).
+- **EP:** eigene Screens über den Tabs (Zurück aus Baum und Liste an die Herkunft). Native Stack-Slide statt View-Transition. Eine Spalte, Gruppen aufklappbar (Default offen, **Sonstiges** zu).
+- **Assets:** Thumbnail nur anzeigen (absolut über die API-URL), kein Upload, keine Dokumente. Eltern-Asset in **Referenzen** (Label „Typ“, Hinweis „Übergeordnetes Asset“), Pflicht außer Standort.
+- **Aufträge:** gleiche Felder und derselbe Prozess Start / Pause / Stop über `allowedSteps`. Datum und Uhrzeit als zwei Textfelder, Ende nur lesbar.
 
 ## Repository-Struktur
 
@@ -281,7 +287,7 @@ pulse/
   apps/
     api/      NestJS API (+ db/migrations)
     web/      Vite React Web (Login, Benutzer, Mandanten, Kostenstellen, Abteilungen, Lieferanten, Assets, Baumstruktur, Dokumente, Aufträge, Mitarbeiter, Einstellungen)
-    mobile/   Expo React Native
+    mobile/   Expo React Native (Login, Assets, Baumstruktur, Aufträge)
   DESIGN_pulse.md
   guidelines.md
   package.json
@@ -488,8 +494,8 @@ Belegt durch andere Projekte: Vereinsmanager API `3001`, Redex API `3002`.
 
 ## Nächste Schritte (nur nach Absprache)
 
-- Mobile Login
 - Passwort-vergessen
 - Site-Umschalter
+- Weitere Mobile-Apps (Stammdaten, Dokumente, Einstellungen)
 - CMMS-Domänenmodule
 - Shared-Packages bei Bedarf

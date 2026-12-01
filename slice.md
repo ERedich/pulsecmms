@@ -10,7 +10,7 @@ Pulse ist ein CMMS (Computerized Maintenance Management System) als Monorepo:
 | --- | --- | --- |
 | `apps/web` | Vite, React, TypeScript | Login + Fach-Apps inkl. Dokumente |
 | `apps/api` | NestJS, `pg` | Auth, CRUD, Uploads, Dokumente |
-| `apps/mobile` | Expo (React Native) | Gerüst, kein Login |
+| `apps/mobile` | Expo (React Native) | Login, Assets, Baumstruktur, Aufträge |
 
 Datenbank: Postgres `pulse_dev` auf dem NAS. Migrationen unter `apps/api/db/migrations/`. Kein ORM.
 
@@ -19,18 +19,21 @@ Datenbank: Postgres `pulse_dev` auf dem NAS. Migrationen unter `apps/api/db/migr
 ```mermaid
 flowchart LR
   Browser["Web Browser\nVite React :5173"]
+  Mobile["Expo Mobile\nMetro :8081"]
   Api["NestJS API\n/api :3010 JWT"]
   Db["Postgres\npulse_dev"]
   Files["Uploads\napps/api/uploads/assets"]
   Docs["Dokumente\napps/api/doc"]
 
   Browser -->|"Proxy /api"| Api
+  Mobile -->|"EXPO_PUBLIC_API_URL"| Api
   Api --> Db
   Api --> Files
   Api --> Docs
 ```
 
 - Der Vite-Dev-Proxy leitet `/api` nach `http://127.0.0.1:3010` weiter.
+- Mobile spricht die API direkt über `EXPO_PUBLIC_API_URL` an (LAN-IP + Port `3010`).
 - Fachzugriff läuft über Bearer-JWT. Passwort-Hashes: argon2.
 - Dateien (Asset-Thumbnails) liegen außerhalb der DB unter `apps/api/uploads/assets/` (gitignoriert).
 - Dokumente liegen außerhalb der DB unter `apps/api/doc/{siteUid}/assets/{assetUid}/` (gitignoriert, ohne Tabelle).
@@ -317,10 +320,25 @@ erDiagram
 
 Konsistenzregeln und Constraints: [Datenkonsistenz](guidelines.md#datenkonsistenz).
 
+## Mobile
+
+Expo-Router in `apps/mobile`:
+
+| Route | Inhalt |
+| --- | --- |
+| `/login` | Anmeldung (`rememberMe` → SecureStore, sonst Speicher) |
+| `/(app)/(tabs)/assets` | Assets-LP |
+| `/(app)/(tabs)/tree` | Baumstruktur |
+| `/(app)/(tabs)/orders` | Aufträge-LP |
+| `/(app)/asset/new`, `/(app)/asset/[key]` | Asset-EP |
+| `/(app)/order/new`, `/(app)/order/[key]` | Auftrags-EP |
+
+Dieselbe API wie Web. Abweichungen (Listen ohne Tabelle, kein Thumbnail-Upload, kein Dokumenten-EP): [Mobile](guidelines.md#mobile).
+
 ## Bewusst nicht im Schnitt
 
-- Mobile-Login
 - Site-Umschalter
+- Weitere Mobile-Apps (Stammdaten, Dokumente, Einstellungen)
 - Weitere CMMS-Fachmodule
 - Shared-Packages
 
