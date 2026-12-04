@@ -1,10 +1,13 @@
 import {
   IconBuilding,
+  IconDots,
   IconEye,
   IconEyeOff,
+  IconForms,
   IconId,
   IconLink,
   IconX,
+  type Icon,
 } from "@tabler/icons-react";
 import {
   FormEvent,
@@ -29,6 +32,18 @@ import {
   type SiteRef,
 } from "../lib/auth";
 import { SearchableField, useRegisterGlobalSearch } from "../lib/globalSearch";
+import {
+  colSpanClass,
+  formFieldLabel,
+  formSectionMeta,
+  LayoutsApiError,
+  resolveFieldActive,
+  resolveFieldRequired,
+  resolveLayout,
+  resolveSectionTitle,
+  type LayoutFormDefinition,
+  type ManagedLayout,
+} from "../lib/layouts";
 import { setPanelTransitionDirection } from "../lib/panelTransition";
 import {
   createUser,
@@ -43,6 +58,72 @@ import {
 type Mode = "create" | "edit";
 
 const FORM_ID = "user-form";
+
+const DEFAULT_FORM: LayoutFormDefinition = {
+  sections: [
+    {
+      id: "base",
+      title: null,
+      custom: false,
+      fields: [
+        { id: "key", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+        { id: "loginName", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+        { id: "email", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+        { id: "password", visible: true, colSpan: 1, required: false, active: true, rowBreak: true },
+        { id: "firstName", visible: true, colSpan: 1, required: false, active: true, rowBreak: false },
+        { id: "lastName", visible: true, colSpan: 1, required: false, active: true, rowBreak: false },
+      ],
+    },
+    {
+      id: "sites",
+      title: null,
+      custom: false,
+      fields: [{ id: "secondarySites", visible: true, colSpan: 3, required: false, active: true, rowBreak: false }],
+    },
+    {
+      id: "references",
+      title: null,
+      custom: false,
+      fields: [{ id: "employee", visible: true, colSpan: 2, required: false, active: true, rowBreak: false }],
+    },
+    { id: "misc", title: null, custom: false, fields: [] },
+  ],
+};
+
+const SECTION_ICONS: Record<string, Icon> = {
+  cash: IconId,
+  forms: IconForms,
+  dots: IconDots,
+};
+
+function sectionIcon(iconKey: string): Icon {
+  if (iconKey === "sites") return IconBuilding;
+  if (iconKey === "references") return IconLink;
+  return SECTION_ICONS[iconKey] ?? IconForms;
+}
+
+function isUserFieldId(
+  value: string,
+): value is
+  | "key"
+  | "loginName"
+  | "email"
+  | "password"
+  | "firstName"
+  | "lastName"
+  | "secondarySites"
+  | "employee" {
+  return (
+    value === "key" ||
+    value === "loginName" ||
+    value === "email" ||
+    value === "password" ||
+    value === "firstName" ||
+    value === "lastName" ||
+    value === "secondarySites" ||
+    value === "employee"
+  );
+}
 
 export function UserFormPage() {
   const navigate = useNavigate();
@@ -64,6 +145,7 @@ export function UserFormPage() {
   const [employeeKey, setEmployeeKey] = useState<string>("");
   const [employeeOptions, setEmployeeOptions] = useState<EmployeeOption[]>([]);
   const [uid, setUid] = useState<string | null>(null);
+  const [layout, setLayout] = useState<ManagedLayout | null>(null);
   const [loading, setLoading] = useState(mode === "edit");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +159,10 @@ export function UserFormPage() {
     async function load() {
       setError(null);
       try {
+        const resolved = await resolveLayout("users");
+        if (cancelled) return;
+        setLayout(resolved);
+
         const [sites, employees] = await Promise.all([
           listSiteOptions(),
           listEmployeeOptions(),
@@ -101,7 +187,7 @@ export function UserFormPage() {
       } catch (err) {
         if (!cancelled) {
           setError(
-            err instanceof UsersApiError
+            err instanceof UsersApiError || err instanceof LayoutsApiError
               ? err.message
               : "Formular konnte nicht geladen werden",
           );
@@ -231,6 +317,25 @@ export function UserFormPage() {
 
   const pageTitle =
     mode === "create" ? "Benutzer anlegen" : "Benutzer bearbeiten";
+  const formDefinition = layout?.definition.form ?? DEFAULT_FORM;
+  const metaLayout = {
+    formSections: layout?.formSections ?? [
+      { id: "base", title: "Basis Informationen", icon: "cash" },
+      { id: "sites", title: "Mandanten", icon: "sites" },
+      { id: "references", title: "Referenzen", icon: "references" },
+      { id: "misc", title: "Sonstiges", icon: "dots" },
+    ],
+    fields: layout?.fields ?? [
+      { id: "key", label: "Schlüssel", sectionId: "base", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+      { id: "loginName", label: "Login", sectionId: "base", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+      { id: "email", label: "E-Mail", sectionId: "base", requiredListVisible: false, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+      { id: "password", label: "Passwort", sectionId: "base", requiredListVisible: false, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+      { id: "firstName", label: "Vorname", sectionId: "base", requiredListVisible: false, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+      { id: "lastName", label: "Nachname", sectionId: "base", requiredListVisible: false, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+      { id: "secondarySites", label: "Nebenmandanten", sectionId: "sites", requiredListVisible: false, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+      { id: "employee", label: "Mitarbeiter", sectionId: "references", requiredListVisible: false, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+    ],
+  };
 
   return (
     <div className="panel-transition">
@@ -290,155 +395,207 @@ export function UserFormPage() {
           className="mt-8 flex w-full flex-col gap-8 px-3"
           onSubmit={onSubmit}
         >
-          <FormSection
-            headingId="user-base-heading"
-            title="Basis Informationen"
-            icon={IconId}
-          >
-            <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-              <Field
-                id="user-key"
-                label="Schlüssel"
-                value={key}
-                onChange={setKey}
-                required
-                autoComplete="off"
-              />
-              <Field
-                id="user-login"
-                label="Login"
-                value={loginName}
-                onChange={setLoginName}
-                required
-                autoComplete="username"
-              />
-              <Field
-                id="user-first-name"
-                label="Vorname"
-                value={firstName}
-                onChange={setFirstName}
-                autoComplete="given-name"
-              />
-              <Field
-                id="user-last-name"
-                label="Nachname"
-                value={lastName}
-                onChange={setLastName}
-                autoComplete="family-name"
-              />
-              <Field
-                id="user-email"
-                label="E-Mail"
-                value={email}
-                onChange={setEmail}
-                required
-                autoComplete="email"
-                type="email"
-              />
-              <SearchableField
-                texts={[
-                  "Passwort",
-                  mode === "edit" ? "leer lassen zum Beibehalten" : "",
-                ]}
-              >
-                <FloatingField
-                  id="user-password"
-                  label="Passwort"
-                  value={password}
-                  onChange={setPassword}
-                  required={mode === "create"}
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="new-password"
-                  hint={
-                    mode === "edit"
-                      ? "Leer lassen zum Beibehalten"
-                      : undefined
-                  }
-                  endAdornment={
-                    <button
-                      type="button"
-                      className="absolute inset-y-0 right-0 z-10 flex items-center pr-3 text-on-surface-variant hover:text-on-surface"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={
-                        showPassword
-                          ? "Passwort verbergen"
-                          : "Passwort anzeigen"
-                      }
-                    >
-                      {showPassword ? (
-                        <IconEyeOff size={16} stroke={2} />
-                      ) : (
-                        <IconEye size={16} stroke={2} />
-                      )}
-                    </button>
-                  }
-                />
-              </SearchableField>
-            </div>
-          </FormSection>
+          {formDefinition.sections.map((section) => {
+            const meta = formSectionMeta(metaLayout, section.id);
+            const title = resolveSectionTitle(section, metaLayout);
+            const IconComponent = sectionIcon(
+              section.custom ? "forms" : (meta?.icon ?? "cash"),
+            );
+            const isMisc = section.id === "misc";
+            const visibleFields = section.fields.filter(
+              (field) => field.visible && isUserFieldId(field.id),
+            );
+            if (visibleFields.length === 0 && !isMisc) return null;
 
-          <FormSection
-            headingId="user-sites-heading"
-            title="Mandanten"
-            icon={IconBuilding}
-          >
-            <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-              <SearchableField
-                texts={[
-                  "Nebenmandanten",
-                  ...secondarySiteKeys,
-                  ...siteOptions.flatMap((site) => [site.key, site.name]),
-                ]}
-              >
-                <MultiSelect
-                  id="user-secondary-sites"
-                  label="Nebenmandanten"
-                  values={secondarySiteKeys}
-                  onChange={setSecondarySiteKeys}
-                  options={siteMultiSelectOptions}
-                  emptyText={
-                    siteOptions.length === 0
-                      ? "Keine weiteren Mandanten verfügbar."
-                      : "Keine Treffer"
-                  }
+            if (isMisc) {
+              return (
+                <MiscFormSection
+                  key={section.id}
+                  headingId={`user-${section.id}-heading`}
+                  uid={uid}
+                  site={currentUser?.primarySite ?? null}
+                  icon={IconComponent}
                 />
-              </SearchableField>
-            </div>
-          </FormSection>
+              );
+            }
 
-          <FormSection
-            headingId="user-references-heading"
-            title="Referenzen"
-            icon={IconLink}
-          >
-            <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-              <SearchableField
-                texts={[
-                  "Mitarbeiter",
-                  employeeKey,
-                  ...employeeOptions.flatMap((option) => [
-                    option.key,
-                    option.firstName,
-                    option.lastName,
-                  ]),
-                ]}
+            return (
+              <FormSection
+                key={section.id}
+                headingId={`user-${section.id}-heading`}
+                title={title}
+                icon={IconComponent}
               >
-                <Combobox
-                  id="user-employee"
-                  label="Mitarbeiter"
-                  value={employeeKey}
-                  onChange={setEmployeeKey}
-                  options={employeeComboboxOptions}
-                />
-              </SearchableField>
-            </div>
-          </FormSection>
+                <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                  {visibleFields.map((field) => {
+                    const fieldId = field.id as
+                      | "key"
+                      | "loginName"
+                      | "email"
+                      | "password"
+                      | "firstName"
+                      | "lastName"
+                      | "secondarySites"
+                      | "employee";
+                    const cellClass = [
+                      colSpanClass(field.colSpan),
+                      field.rowBreak ? "col-start-1" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ");
 
-          <MiscFormSection
-            headingId="user-misc-heading"
-            uid={uid}
-            site={currentUser?.primarySite ?? null}
-          />
+                    if (fieldId === "secondarySites") {
+                      return (
+                        <div key={fieldId} className={cellClass}>
+                          <SearchableField
+                            texts={[
+                              formFieldLabel(metaLayout, fieldId),
+                              ...secondarySiteKeys,
+                              ...siteOptions.flatMap((site) => [site.key, site.name]),
+                            ]}
+                          >
+                            <MultiSelect
+                              id="user-secondary-sites"
+                              label={formFieldLabel(metaLayout, fieldId)}
+                              values={secondarySiteKeys}
+                              onChange={setSecondarySiteKeys}
+                              options={siteMultiSelectOptions}
+                              emptyText={
+                                siteOptions.length === 0
+                                  ? "Keine weiteren Mandanten verfügbar."
+                                  : "Keine Treffer"
+                              }
+                            />
+                          </SearchableField>
+                        </div>
+                      );
+                    }
+
+                    if (fieldId === "employee") {
+                      return (
+                        <div key={fieldId} className={cellClass}>
+                          <SearchableField
+                            texts={[
+                              formFieldLabel(metaLayout, fieldId),
+                              employeeKey,
+                              ...employeeOptions.flatMap((option) => [
+                                option.key,
+                                option.firstName,
+                                option.lastName,
+                              ]),
+                            ]}
+                          >
+                            <Combobox
+                              id="user-employee"
+                              label={formFieldLabel(metaLayout, fieldId)}
+                              value={employeeKey}
+                              onChange={setEmployeeKey}
+                              options={employeeComboboxOptions}
+                            />
+                          </SearchableField>
+                        </div>
+                      );
+                    }
+
+                    if (fieldId === "password") {
+                      return (
+                        <div key={fieldId} className={cellClass}>
+                          <SearchableField
+                            texts={[
+                              formFieldLabel(metaLayout, fieldId),
+                              mode === "edit" ? "leer lassen zum Beibehalten" : "",
+                            ]}
+                          >
+                            <FloatingField
+                              id="user-password"
+                              label={formFieldLabel(metaLayout, fieldId)}
+                              value={password}
+                              onChange={setPassword}
+                              required={
+                                mode === "create" && resolveFieldRequired(metaLayout, field)
+                              }
+                              readOnly={!resolveFieldActive(metaLayout, field)}
+                              type={showPassword ? "text" : "password"}
+                              autoComplete="new-password"
+                              hint={
+                                mode === "edit"
+                                  ? "Leer lassen zum Beibehalten"
+                                  : undefined
+                              }
+                              endAdornment={
+                                <button
+                                  type="button"
+                                  className="absolute inset-y-0 right-0 z-10 flex items-center pr-3 text-on-surface-variant hover:text-on-surface"
+                                  onClick={() => setShowPassword((v) => !v)}
+                                  aria-label={
+                                    showPassword
+                                      ? "Passwort verbergen"
+                                      : "Passwort anzeigen"
+                                  }
+                                >
+                                  {showPassword ? (
+                                    <IconEyeOff size={16} stroke={2} />
+                                  ) : (
+                                    <IconEye size={16} stroke={2} />
+                                  )}
+                                </button>
+                              }
+                            />
+                          </SearchableField>
+                        </div>
+                      );
+                    }
+
+                    const value =
+                      fieldId === "key"
+                        ? key
+                        : fieldId === "loginName"
+                          ? loginName
+                          : fieldId === "email"
+                            ? email
+                            : fieldId === "firstName"
+                              ? firstName
+                              : lastName;
+                    const onChange =
+                      fieldId === "key"
+                        ? setKey
+                        : fieldId === "loginName"
+                          ? setLoginName
+                          : fieldId === "email"
+                            ? setEmail
+                            : fieldId === "firstName"
+                              ? setFirstName
+                              : setLastName;
+
+                    return (
+                      <div key={fieldId} className={cellClass}>
+                        <Field
+                          id={`user-${fieldId}`}
+                          label={formFieldLabel(metaLayout, fieldId)}
+                          value={value}
+                          onChange={onChange}
+                          required={resolveFieldRequired(metaLayout, field)}
+                          readOnly={!resolveFieldActive(metaLayout, field)}
+                          autoComplete={
+                            fieldId === "loginName"
+                              ? "username"
+                              : fieldId === "email"
+                                ? "email"
+                                : fieldId === "firstName"
+                                  ? "given-name"
+                                  : fieldId === "lastName"
+                                    ? "family-name"
+                                    : "off"
+                          }
+                          type={fieldId === "email" ? "email" : "text"}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </FormSection>
+            );
+          })}
         </form>
       )}
     </div>
@@ -451,6 +608,7 @@ function Field(props: {
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
+  readOnly?: boolean;
   autoComplete?: string;
   type?: "text" | "email";
 }) {
@@ -462,6 +620,7 @@ function Field(props: {
         value={props.value}
         onChange={props.onChange}
         required={props.required}
+        readOnly={props.readOnly}
         autoComplete={props.autoComplete}
         type={props.type}
       />

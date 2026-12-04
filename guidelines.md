@@ -20,7 +20,7 @@ Gemeinsame Entscheidungsgrundlage für das CMMS Pulse. Änderungen an diesen Reg
 ## Produkt
 
 - Pulse ist ein CMMS mit Fokus auf Web- und Mobile-Nutzung.
-- Aktueller Stand: Grundgerüst, Datenkonsistenz-Modell, Tabellen `sites` / `users` / `user_secondary_sites` / `cost_centers` / `departments` / `suppliers` / `employees` / `assets` (optionales Thumbnail) / `orders` / `settings`, Dokumentenablage als Dateien unter `apps/api/doc` (ohne DB-Tabelle), Web-Login mit JWT, User-/Kostenstellen-/Abteilungs-/Lieferanten-/Mitarbeiter-/Asset-/Auftrags-CRUD für den eigenen Hauptmandanten, Mandanten-CRUD für alle Sites, Dokumente für Assets, Einstellungen (Katalog + Werte). Mobile: Login und die Flächen Assets, Baumstruktur, Aufträge. Kein Site-Umschalter.
+- Aktueller Stand: Grundgerüst, Datenkonsistenz-Modell, Tabellen `sites` / `users` / `user_secondary_sites` / `cost_centers` / `departments` / `suppliers` / `employees` / `assets` (optionales Thumbnail) / `orders` / `settings` / `layouts` / `user_layout_assignments`, Dokumentenablage als Dateien unter `apps/api/doc` (ohne DB-Tabelle), Web-Login mit JWT, User-/Kostenstellen-/Abteilungs-/Lieferanten-/Mitarbeiter-/Asset-/Auftrags-CRUD für den eigenen Hauptmandanten, Mandanten-CRUD für alle Sites, Dokumente für Assets, Einstellungen (Katalog + Werte), Layouteditor (Systemlayouts im Code, Kundenlayouts in der DB, Zuweisung an Benutzer; Kostenstellen-LP liest das aufgelöste Layout). Mobile: Login und die Flächen Assets, Baumstruktur, Aufträge. Kein Site-Umschalter.
 
 ## Stack
 
@@ -97,6 +97,7 @@ Schmale Leiste: Die Leiste ist ein `@container`. Unter `36rem` werden die Button
 ### LP
 
 - Tabelle über die volle Breite, horizontal scrollbar ab `min-w-[640px]`. Keine Karten, keine Checkbox-Spalte, keine Aktions-Spalte, keine Edit- oder Löschen-Icons in der Zeile.
+- Datenzeilen bleiben einzeilig. Zelltext bricht nicht um. Überschreitet der Inhalt die Spaltenbreite, endet er visuell mit `...`; voller Text nach 500ms Hover im bestehenden Tooltip-Stil, nur bei tatsächlichem Überlauf. Leave oder Press blendet ihn aus. Reine Bildzellen und reine Icon-Zähler bleiben ausgenommen.
 - Spaltenüberschriften: Uppercase, `text-xs`, gedämpft. Jede Spalte ist sortierbar. Klick auf die aktive Spalte kehrt die Richtung um; eine neue Spalte startet aufsteigend. Sortierung mit Locale `de`. Aktiv: Chevron und dunklere Schrift. Inaktiv: gedimmtes Selector-Icon. `aria-sort` ist gesetzt.
 - Darunter eine permanente Filterzeile, eine Suche pro Spalte, Platzhalter „Filtern…“. Treffer ist ein Contains, ohne Beachtung der Großschreibung (`de`). Die Spaltenfilter sind UND-verknüpft und gelten zusätzlich zur globalen Suche.
 - Auswahl ohne Checkbox:
@@ -134,6 +135,14 @@ Wechsel nur zwischen LP und EP, über die View Transitions API. Der Name `panel`
 - App-Wechsel (Sidebar, Querverweis, Zurück über App-Grenze) ohne Panel-Animation.
 - `prefers-reduced-motion`: Dauer 0.
 
+**Modalfenster** (zentrierte Dialoge mit Schleier, z. B. EP-Layoutvorschau, Bild-Lightbox) immer über die gemeinsame `Modal`-Komponente:
+
+- Einblenden: Fade + Slide von links. Ausblenden: Fade + Slide nach rechts.
+- Dauer 200ms, `ease-out`, Weg `1.5rem`. Der Schleier fadet parallel.
+- Schließen (Escape, Schleier, Button) startet zuerst die Ausblendung; Unmount erst danach.
+- `prefers-reduced-motion`: Dauer 0.
+- Nicht gemeint: Drawer/Sidepanels (KI-Chat, mobile Sidebar).
+
 ### Globale Suche
 
 Dieselbe Leiste in jeder App, links in der Navbar.
@@ -164,7 +173,7 @@ Nur diese App. Das Muster oben gilt für alle; die Felder nicht.
 - EP-Gruppen: **Basis Informationen** (`IconBuilding`: Schlüssel, Name), **Sonstiges** (`IconPalette`: Farbcode, GUID). Kein Mandant-Feld (`sites` ohne `fk_site`). Schema-Pflicht: Schlüssel, Name und Farbcode (`#RRGGBB`). Color-Picker und Hex-Feld sind synchron; Default beim Anlegen `#2563EB`.
 - Sichtbar und pflegbar sind alle Sites (`sites` ohne `fk_site`). Keine Rollenprüfung.
 - `colorCode` steckt auch in `SiteRef` (Login, Session, Benutzer-Antworten) und steuert das Token in **Sonstiges** sowie die Nebenmandanten-Tokens in der Benutzer-LP.
-- Löschen ist verboten, solange die Site als `users.fk_site`, `user_secondary_sites.fk_site`, `user_secondary_sites.fk_secondary_site`, `cost_centers.fk_site`, `departments.fk_site`, `suppliers.fk_site`, `employees.fk_site`, `assets.fk_site`, `orders.fk_site` oder `settings.fk_site` referenziert wird (`409`).
+- Löschen ist verboten, solange die Site als `users.fk_site`, `user_secondary_sites.fk_site`, `user_secondary_sites.fk_secondary_site`, `cost_centers.fk_site`, `departments.fk_site`, `suppliers.fk_site`, `employees.fk_site`, `assets.fk_site`, `orders.fk_site`, `settings.fk_site` oder `layouts.fk_site` referenziert wird (`409`).
 - Ändern eines referenzierten Mandanten bleibt erlaubt (FKs zeigen auf `uid`). Bei Schlüsseländerung werden USS-Zuordnungsschlüssel mitgezogen, bei denen diese Site der Nebenmandant ist.
 - Speichert man den Haupt- oder einen Nebenmandanten der laufenden Session, wird die angezeigte Session mitgezogen.
 
@@ -172,11 +181,23 @@ Nur diese App. Das Muster oben gilt für alle; die Felder nicht.
 
 Nur diese App. Das Muster oben gilt für alle; die Felder nicht.
 
-- LP-Spalten: Schlüssel, Name. Standardsortierung Schlüssel aufsteigend.
-- EP-Gruppen: **Basis Informationen** (`IconCash`: Schlüssel, Name), **Sonstiges** (`IconDots`: Mandant-Token, GUID). Schema-Pflicht: Schlüssel und Name. Mandant nicht wählbar und keine LP-Spalte.
+- LP-Spalten und -Sortierung kommen aus `definition.list` des aufgelösten Layouts (`GET /api/layouts/resolved?app=cost-centers`). Ohne Benutzerzuweisung gilt das Systemlayout `cost-centers` (Schlüssel, Name sichtbar; Mandant ausgeblendet; Sortierung Schlüssel aufsteigend; keine Gruppierung). Sitzungs-Klick auf eine Spalte ändert nur die Anzeige, nicht das Layout. Spaltenfilter bleiben Sitzungszustand. Mandant in der LP als farbiger Schlüssel-Token, sofern eingeblendet.
+- EP-Gruppen und Feldplatzierung kommen aus `definition.form` (feste Katalog-Gruppen inkl. Sonstiges, Felder im CSS-Grid). System-Default: **Basis Informationen** (`IconCash`: Schlüssel, Name), **Sonstiges** (`IconDots`: Mandant layoutbar, GUID fest). Schema-Pflicht: Schlüssel und Name. Mandant nicht wählbar.
 - Sichtbar und pflegbar sind nur Kostenstellen mit `cost_centers.fk_site` = Hauptmandant des Aufrufers (JWT `siteUid`). Neue Datensätze erhalten immer dieses `fk_site`.
 - Navigation und Anzeige laufen über `key`; `uid` nur in **Sonstiges**.
 - Löschen ist verboten, solange `assets.fk_cost_center` darauf zeigt (`409`). Mandanten-Löschen bleibt verboten, solange `cost_centers.fk_site` darauf zeigt (`409`).
+
+### Referenz: Layouteditor
+
+Nur diese App. Das Muster oben gilt für alle; die Felder nicht.
+
+- Layouts steuern LP (`definition.list`) und EP (`definition.form`) einer App in einer Kundenlayout-Zeile; beide nutzen denselben Feld-Pool der App. Systemlayouts liegen im Code-Katalog (`layout-catalog.ts`) und sind nur lesbar. Kundenlayouts entstehen als Kopie eines Systemlayouts und liegen in `layouts` je Hauptmandant.
+- LP: nach App gruppiert, je Layout zwei Zeilen **LP** und **EP** (Spalten Art, Ansicht, Schlüssel, Name, App, Zugewiesene). Standardsortierung App aufsteigend. Aktionen: **Kopieren** (genau ein Systemlayout, betrifft LP+EP), **Bearbeiten** / **Löschen** nur Kundenlayouts (Löschen entfernt LP und EP). Doppelklick öffnet die gewählte Ansicht (`?view=lp|ep`).
+- Editor-EP: Umschalter LP/EP. **LP-Ansicht:** Vorschau, Spalten (Reihenfolge, Breite, Ein-/Ausblenden), Sortierung, Gruppierung. **EP-Ansicht:** WYSIWYG-Grid (freie Zellen/Zeilen nur als Platzhalter-Grafik), Felder entfernen in den Feld-Pool, Katalog-Sektionen (Titel editierbar außer Sonstiges) plus benennbare/löschbare Kundensektionen; GUID in Sonstiges fest; neutrale Aktion **Vorschau** öffnet das aktuelle Formular-Layout im Modal. Gemeinsam: Basis (Schlüssel, Name), **Zuweisung**, Sonstiges (Mandant, GUID, Quell-Systemlayout). Systemlayout nur lesbar mit **Kopieren**.
+- Pro Benutzer und App höchstens ein zugewiesenes Kundenlayout (`user_layout_assignments`); die Zuweisung gilt für LP und EP. Fehlt die Zuweisung, gilt das Systemlayout der App. Löschen eines Kundenlayouts entfernt die Zuweisungen; betroffene Benutzer fallen auf das Systemlayout zurück.
+- In dieser Runde existiert nur das Systemlayout `cost-centers` (LP + EP) für die App Kostenstellen. Andere Apps folgen später.
+- Sichtbar und pflegbar sind nur Kundenlayouts mit `layouts.fk_site` = Hauptmandant des Aufrufers. Zuweisen darf man nur Benutzer desselben Mandanten. Keine Rollenprüfung.
+- Mandanten-Löschen bleibt verboten, solange `layouts.fk_site` darauf zeigt (`409`).
 
 ### Referenz: Assets
 
@@ -286,7 +307,7 @@ Dieselbe Fachlogik wie Web. Apps, LP, EP und Aktionen folgen den [App Guidelines
 pulse/
   apps/
     api/      NestJS API (+ db/migrations)
-    web/      Vite React Web (Login, Benutzer, Mandanten, Kostenstellen, Abteilungen, Lieferanten, Assets, Baumstruktur, Dokumente, Aufträge, Mitarbeiter, Einstellungen)
+    web/      Vite React Web (Login, Benutzer, Mandanten, Kostenstellen, Abteilungen, Lieferanten, Assets, Baumstruktur, Dokumente, Aufträge, Mitarbeiter, Layouteditor, Einstellungen)
     mobile/   Expo React Native (Login, Assets, Baumstruktur, Aufträge)
   DESIGN_pulse.md
   guidelines.md
@@ -300,7 +321,7 @@ pulse/
 - **Entwicklungsdatenbank:** `pulse_dev`
 - **Anlage:** `CREATE DATABASE pulse_dev` mit Server-Defaults, nur wenn die DB noch nicht existiert. Kein `DROP`.
 - **Encoding:** nach Anlage prüfen; muss `UTF8` sein. Abweichung → Abbruch und Rückfrage, kein stilles Umbauen.
-- **Inhalt (aktuell):** Extension `pgcrypto`; Tabellen `sites`, `users`, `user_secondary_sites`, `cost_centers`, `departments`, `suppliers`, `employees`, `assets` (inkl. optionalem `thumbnail_path`), `orders`, `order_number_counters`, `settings`; Tracking `schema_migrations`. Keine Dokumenten-Tabelle. Datei-Uploads unter `apps/api/uploads/` (Thumbnails) und `apps/api/doc/` (Dokumente), beide nicht im Git.
+- **Inhalt (aktuell):** Extension `pgcrypto`; Tabellen `sites`, `users`, `user_secondary_sites`, `cost_centers`, `departments`, `suppliers`, `employees`, `assets` (inkl. optionalem `thumbnail_path`), `orders`, `order_number_counters`, `settings`, `layouts`, `user_layout_assignments`; Tracking `schema_migrations`. Keine Dokumenten-Tabelle. Datei-Uploads unter `apps/api/uploads/` (Thumbnails) und `apps/api/doc/` (Dokumente), beide nicht im Git. Systemlayouts stehen nur im Code.
 - **App-Zugriff:** `DATABASE_URL` zeigt auf `/pulse_dev`. Wartung/Anlage über `POSTGRES_ADMIN_URL` auf die Datenbank `postgres`.
 - **ORM:** keines. SQL-Migrationen unter `apps/api/db/migrations/`, Zugriff über `pg`.
 - **Migrationen:** `pnpm --filter @pulse/api db:migrate` · Seed: `pnpm --filter @pulse/api db:seed`
@@ -332,6 +353,8 @@ pulse/
   - `orders(uid, key, fk_site, title, type, external, status, fk_asset, fk_cost_center, fk_employee, fk_department, fk_supplier, planned_start, planned_duration, created_at, updated_at)` mit `UNIQUE(fk_site, key)`, Checks auf `type`/`status`/`planned_duration > 0` und `(external OR fk_supplier IS NULL)`; `planned_end` = `planned_start + planned_duration` (in der API berechnet); `key` systemseitig sechsstellig ab `100000`; `fk_cost_center` Pflicht
   - `order_number_counters(fk_site PK → sites ON DELETE CASCADE, next_value Default 100000)` für die fortlaufende Auftragsnummer je Mandant
   - `settings(uid, key, fk_site, value jsonb, created_at, updated_at)` mit partiellen Uniques `(key)` wo `fk_site IS NULL` und `(fk_site, key)` wo `fk_site IS NOT NULL`; Katalog-Metadaten nur im Code
+  - `layouts(uid, key, name, app_key, fk_site, source_system_key, definition jsonb, created_at, updated_at)` mit `UNIQUE(fk_site, key)` — nur Kundenlayouts; Systemlayouts im Code-Katalog
+  - `user_layout_assignments(uid, fk_user, app_key, fk_layout, created_at, updated_at)` mit `UNIQUE(fk_user, app_key)`; `fk_layout` und `fk_user` mit `ON DELETE CASCADE`
 - **User-CRUD (abgesprochen):**
   - Sichtbar und pflegbar sind nur Benutzer mit `users.fk_site` = Hauptmandant des Aufrufers (JWT `siteUid`).
   - Hauptmandant neuer/geänderter Benutzer ist immer der des Aufrufers (nicht wählbar).
@@ -343,13 +366,20 @@ pulse/
   - Sichtbar und pflegbar sind alle Mandanten (`sites`).
   - Felder: `key`, `name`, `color_code` (alle Pflicht; `key` global eindeutig; `color_code` Hex `#RRGGBB`, speichern als Uppercase).
   - `SiteRef` in Auth/User-Antworten enthält `colorCode`.
-  - Löschen nur, wenn keine Referenz in `users.fk_site`, `user_secondary_sites.fk_site`, `user_secondary_sites.fk_secondary_site`, `cost_centers.fk_site`, `departments.fk_site`, `suppliers.fk_site`, `employees.fk_site`, `assets.fk_site`, `orders.fk_site` oder `settings.fk_site` existiert; sonst `409`.
+  - Löschen nur, wenn keine Referenz in `users.fk_site`, `user_secondary_sites.fk_site`, `user_secondary_sites.fk_secondary_site`, `cost_centers.fk_site`, `departments.fk_site`, `suppliers.fk_site`, `employees.fk_site`, `assets.fk_site`, `orders.fk_site`, `settings.fk_site` oder `layouts.fk_site` existiert; sonst `409`.
   - Bei Schlüsseländerung: USS-`key` der Zuordnungen mit `fk_secondary_site` = dieser Site werden auf `USS-{userKey}-{siteKey}` aktualisiert.
 - **Kostenstellen-CRUD (abgesprochen):**
   - Sichtbar und pflegbar sind nur Kostenstellen mit `cost_centers.fk_site` = Hauptmandant des Aufrufers (JWT `siteUid`).
   - Felder: `key`, `name` (beide Pflicht; `key` eindeutig je Mandant).
   - Neue Datensätze erhalten immer `fk_site` des Aufrufers (nicht wählbar).
   - Löschen nur, wenn kein `assets.fk_cost_center` und kein `orders.fk_cost_center` darauf zeigt; sonst `409`.
+  - Die LP liest Spalten, Sortierung und Gruppierung aus `definition.list` des aufgelösten Layouts der App `cost-centers`; die EP liest Gruppen und Felder aus `definition.form`.
+- **Layouts-CRUD (abgesprochen):**
+  - Systemlayouts nur im Katalog (`layout-catalog.ts`), API-lesbar, nicht speicherbar.
+  - Kundenlayouts: `layouts.fk_site` = Hauptmandant; Anlegen nur als Kopie eines Systemlayouts (`sourceSystemKey`, `key`, `name`, optional `definition`, optional `assignedUserKeys`).
+  - Pro App ein gemeinsamer Feld-Pool (`fields`: `id`, `label`, `sectionId`, `requiredListVisible`, `requiredFormVisible`, `required`, `active`, `systemAttributes`) für LP und EP. Definition JSON Dual: `list` (`columns` mit `id`/`visible`/`width|null`, `sort`, `groupBy`) und `form` (`sections[]` mit `id`, optional `title`/`custom`, `fields[]` aus `id`/`visible`/`colSpan`/`required`/`active`). Kundensektionen (`custom: true`) sind benennbar und löschbar; Katalogsektionen bleiben, ihr Titel ist überschreibbar (außer **Sonstiges**). Feldattribute **Pflicht** und **Aktiv** sind in Kundenlayouts änderbar, außer bei Systemfeldern (`systemAttributes`, z. B. Schlüssel/Name; Mandant immer Pflicht und nie Aktiv). Unbekannte Felder werden verworfen; fehlende Katalogfelder ergänzt; Pflichtspalten/-felder und Gruppenspalten bleiben sichtbar. GUID in Sonstiges ist fest und nicht Teil der Definition.
+  - Zuweisung: `user_layout_assignments` — ein Layout je Benutzer und App (LP+EP gekoppelt); nur Benutzer desselben Mandanten; Löschen des Layouts entfernt Zuweisungen.
+  - Auflösung: zugewiesenes Kundenlayout (list+form), sonst Systemlayout der App.
 - **Abteilungen-CRUD (abgesprochen):**
   - Sichtbar und pflegbar sind nur Abteilungen mit `departments.fk_site` = Hauptmandant des Aufrufers (JWT `siteUid`).
   - Felder: `key`, `name` (beide Pflicht; `key` eindeutig je Mandant).
@@ -394,7 +424,7 @@ pulse/
   - Geltung `global` (`fk_site` NULL) oder `site` (Hauptmandant JWT).
   - Erster Parameter: `DWH` (Allgemein, site, Zahl, Default 8, endlich und `> 0`).
   - API: `GET /api/settings`, `GET/PATCH /api/settings/:key` — kein POST, kein DELETE. Upsert beim Speichern; ohne Zeile gilt der Default.
-  - Mandanten-Löschen verboten, solange `settings.fk_site` darauf zeigt (`409`).
+  - Mandanten-Löschen verboten, solange `settings.fk_site` oder `layouts.fk_site` darauf zeigt (`409`).
 
 ## Ports
 
@@ -487,10 +517,19 @@ Belegt durch andere Projekte: Vereinsmanager API `3001`, Redex API `3002`.
   - `GET /api/settings` — Katalog mit aufgelösten Werten (Mandant bzw. global)
   - `GET /api/settings/:key` — ein Parameter
   - `PATCH /api/settings/:key` — Wert speichern (`{ value }`; Upsert)
+- Layouts (Bearer JWT):
+  - `GET /api/layouts` — Systemlayouts + Kundenlayouts des Mandanten
+  - `GET /api/layouts/apps` — App-Katalog mit gemeinsamem Feld-Pool und EP-Gruppen
+  - `GET /api/layouts/resolved?app=` — aufgelöstes Layout (list+form) für den Aufrufer
+  - `GET /api/layouts/system/:key` — Systemlayout
+  - `GET /api/layouts/:key` — Kundenlayout
+  - `POST /api/layouts` — Kundenlayout aus Systemlayout kopieren
+  - `PATCH /api/layouts/:key` — Name, Schlüssel, Definition, Zuweisungen
+  - `DELETE /api/layouts/:key` — Kundenlayout löschen
 
 ## Web (aktuell)
 
-- Login, danach Start auf `/sites`. Sidebar: „Mandanten“, „Kostenstellen“, „Abteilungen“, „Lieferanten“, „Assets“, „Baumstruktur“, „Dokumente“, „Aufträge“, „Mitarbeiter“, „Benutzer“, „Einstellungen“. Jeweils **LP** und **EP** (Doppelklick); Baumstruktur und Dokumente nur LP; Einstellungen mit Reitern und Bearbeiten-EP. Navbar „Neuer Auftrag“ öffnet `/orders/new`. Globale Suche filtert die Liste und hebt im Editor passende Felder hervor.
+- Login, danach Start auf `/sites`. Sidebar: „Mandanten“, „Kostenstellen“, „Abteilungen“, „Lieferanten“, „Assets“, „Baumstruktur“, „Dokumente“, „Aufträge“, „Mitarbeiter“, „Benutzer“, „Layouteditor“, „Einstellungen“. Jeweils **LP** und **EP** (Doppelklick); Baumstruktur und Dokumente nur LP; Einstellungen mit Reitern und Bearbeiten-EP; Layouteditor mit LP/EP-Ansicht und Kopieren aus Systemlayout. Navbar „Neuer Auftrag“ öffnet `/orders/new`. Globale Suche filtert die Liste und hebt im Editor passende Felder hervor. Kostenstellen-LP und -EP folgen dem aufgelösten Layout.
 
 ## Nächste Schritte (nur nach Absprache)
 

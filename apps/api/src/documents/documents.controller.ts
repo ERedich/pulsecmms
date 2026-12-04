@@ -21,6 +21,7 @@ import {
   type AuthenticatedRequest,
 } from "../auth/jwt-auth.guard";
 import { DOCUMENT_MAX_BYTES } from "./document.storage";
+import { isDocumentApp } from "./document.types";
 import { DocumentsService } from "./documents.service";
 
 @Controller("documents")
@@ -49,7 +50,7 @@ export class DocumentsController {
     return this.documents.countsForSite(this.requireSiteUid(req), app);
   }
 
-  @Post("assets/:key")
+  @Post(":app/:key")
   @UseInterceptors(
     FilesInterceptor("file", 20, {
       storage: memoryStorage(),
@@ -61,14 +62,19 @@ export class DocumentsController {
   )
   upload(
     @Req() req: AuthenticatedRequest,
+    @Param("app") app: string,
     @Param("key") key: string,
     @UploadedFiles() files: Express.Multer.File[] | undefined,
   ) {
+    if (!isDocumentApp(app)) {
+      throw new BadRequestException("Unbekannte oder nicht dokumententaugliche App");
+    }
     if (!files || files.length === 0) {
       throw new BadRequestException("Dokument-Datei fehlt");
     }
-    return this.documents.uploadForAsset(
+    return this.documents.uploadForRecord(
       this.requireSiteUid(req),
+      app,
       key,
       files.map((file) => ({
         originalname: file.originalname,
@@ -78,15 +84,20 @@ export class DocumentsController {
     );
   }
 
-  @Get("assets/:key/:filename")
+  @Get(":app/:key/:filename")
   async download(
     @Req() req: AuthenticatedRequest,
+    @Param("app") app: string,
     @Param("key") key: string,
     @Param("filename") filename: string,
     @Res() res: Response,
   ): Promise<void> {
+    if (!isDocumentApp(app)) {
+      throw new BadRequestException("Unbekannte oder nicht dokumententaugliche App");
+    }
     const resolved = await this.documents.resolveDownloadPath(
       this.requireSiteUid(req),
+      app,
       key,
       filename,
     );
@@ -100,14 +111,19 @@ export class DocumentsController {
     res.sendFile(resolved.absolute);
   }
 
-  @Delete("assets/:key/:filename")
+  @Delete(":app/:key/:filename")
   async remove(
     @Req() req: AuthenticatedRequest,
+    @Param("app") app: string,
     @Param("key") key: string,
     @Param("filename") filename: string,
   ): Promise<{ ok: true }> {
+    if (!isDocumentApp(app)) {
+      throw new BadRequestException("Unbekannte oder nicht dokumententaugliche App");
+    }
     await this.documents.deleteForAsset(
       this.requireSiteUid(req),
+      app,
       key,
       filename,
     );

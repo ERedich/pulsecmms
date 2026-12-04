@@ -244,7 +244,15 @@ export class SitesService {
       `SELECT uid FROM settings WHERE fk_site = $1 LIMIT 1`,
       [siteUid],
     );
-    return (settings.rowCount ?? 0) > 0;
+    if ((settings.rowCount ?? 0) > 0) {
+      return true;
+    }
+
+    const layouts = await this.db.query<{ uid: string }>(
+      `SELECT uid FROM layouts WHERE fk_site = $1 LIMIT 1`,
+      [siteUid],
+    );
+    return (layouts.rowCount ?? 0) > 0;
   }
 
   private async syncSecondaryLinkKeys(

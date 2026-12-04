@@ -1,11 +1,14 @@
 import {
   IconBox,
+  IconDots,
+  IconForms,
   IconLink,
   IconPaperclip,
   IconPhoto,
   IconTrash,
   IconUpload,
   IconX,
+  type Icon,
 } from "@tabler/icons-react";
 import {
   FormEvent,
@@ -59,11 +62,82 @@ import {
   type ManagedDocument,
 } from "../lib/documents";
 import { SearchableField, useRegisterGlobalSearch } from "../lib/globalSearch";
+import {
+  colSpanClass,
+  formFieldLabel,
+  formSectionMeta,
+  LayoutsApiError,
+  resolveFieldActive,
+  resolveFieldRequired,
+  resolveLayout,
+  resolveSectionTitle,
+  type LayoutFormDefinition,
+  type ManagedLayout,
+} from "../lib/layouts";
 import { setPanelTransitionDirection } from "../lib/panelTransition";
 
 type Mode = "create" | "edit";
 
 const FORM_ID = "asset-form";
+
+const DEFAULT_FORM: LayoutFormDefinition = {
+  sections: [
+    {
+      id: "base",
+      title: null,
+      custom: false,
+      fields: [
+        { id: "thumbnail", visible: true, colSpan: 1, required: false, active: true, rowBreak: false },
+        { id: "key", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+        { id: "type", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+        { id: "serialNumber", visible: true, colSpan: 1, required: false, active: true, rowBreak: true },
+        { id: "manufacturer", visible: true, colSpan: 1, required: false, active: true, rowBreak: false },
+      ],
+    },
+    {
+      id: "references",
+      title: null,
+      custom: false,
+      fields: [
+        { id: "parentKey", visible: true, colSpan: 2, required: false, active: true, rowBreak: false },
+        { id: "costCenterKey", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+      ],
+    },
+    { id: "misc", title: null, custom: false, fields: [] },
+  ],
+};
+
+const SECTION_ICONS: Record<string, Icon> = {
+  cash: IconBox,
+  forms: IconForms,
+  dots: IconDots,
+  references: IconLink,
+};
+
+function sectionIcon(iconKey: string): Icon {
+  return SECTION_ICONS[iconKey] ?? IconForms;
+}
+
+function isAssetFieldId(
+  value: string,
+): value is
+  | "thumbnail"
+  | "key"
+  | "type"
+  | "serialNumber"
+  | "manufacturer"
+  | "parentKey"
+  | "costCenterKey" {
+  return (
+    value === "thumbnail" ||
+    value === "key" ||
+    value === "type" ||
+    value === "serialNumber" ||
+    value === "manufacturer" ||
+    value === "parentKey" ||
+    value === "costCenterKey"
+  );
+}
 
 type AssetFormLocationState = {
   returnTo?: string;
@@ -110,6 +184,7 @@ export function AssetFormPage() {
   const [costCenterOptions, setCostCenterOptions] = useState<
     ManagedCostCenter[]
   >([]);
+  const [layout, setLayout] = useState<ManagedLayout | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -139,6 +214,10 @@ export function AssetFormPage() {
     async function load() {
       setError(null);
       try {
+        const resolved = await resolveLayout("assets");
+        if (cancelled) return;
+        setLayout(resolved);
+
         const [assets, costCenters] = await Promise.all([
           listAssets(),
           listCostCenters(),
@@ -178,7 +257,9 @@ export function AssetFormPage() {
       } catch (err) {
         if (!cancelled) {
           const message =
-            err instanceof AssetsApiError || err instanceof CostCentersApiError
+            err instanceof AssetsApiError ||
+            err instanceof CostCentersApiError ||
+            err instanceof LayoutsApiError
               ? err.message
               : "Formular konnte nicht geladen werden";
           setError(message);
@@ -248,6 +329,20 @@ export function AssetFormPage() {
         keywords: [item.key, item.name],
       })),
     [costCenterOptions],
+  );
+  const parentOptions = useMemo(
+    () =>
+      assetOptions
+        .filter(
+          (item) =>
+            item.key !== originalKey && canHostAssetType(item.type, type),
+        )
+        .map((item) => ({
+          value: item.key,
+          label: `${item.key} - ${assetTypeLabel(item.type)}`,
+          keywords: [item.key, assetTypeLabel(item.type)],
+        })),
+    [assetOptions, originalKey, type],
   );
 
   const goBack = useCallback(() => {
@@ -484,6 +579,23 @@ export function AssetFormPage() {
 
   const pageTitle =
     mode === "create" ? "Asset anlegen" : "Asset bearbeiten";
+  const formDefinition = layout?.definition.form ?? DEFAULT_FORM;
+  const metaLayout = {
+    formSections: layout?.formSections ?? [
+      { id: "base", title: "Basis Informationen", icon: "cash" },
+      { id: "references", title: "Referenzen", icon: "references" },
+      { id: "misc", title: "Sonstiges", icon: "dots" },
+    ],
+    fields: layout?.fields ?? [
+      { id: "thumbnail", label: "Bild", sectionId: "base", requiredListVisible: true, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+      { id: "key", label: "Schlüssel", sectionId: "base", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+      { id: "type", label: "Typ", sectionId: "base", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+      { id: "serialNumber", label: "Seriennummer", sectionId: "base", requiredListVisible: true, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+      { id: "manufacturer", label: "Hersteller", sectionId: "base", requiredListVisible: true, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+      { id: "parentKey", label: "Mandant", sectionId: "references", requiredListVisible: true, requiredFormVisible: true, required: false, active: true, systemAttributes: false },
+      { id: "costCenterKey", label: "Kostenstelle", sectionId: "references", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+    ],
+  };
 
   return (
     <div className="panel-transition">
@@ -634,84 +746,215 @@ export function AssetFormPage() {
               </SearchableField>
             </FormSection>
 
-            <FormSection
-              headingId="asset-base-heading"
-              title="Basis Informationen"
-              icon={IconBox}
-              className="min-w-0 flex-1"
-            >
-            <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-              <Field
-                id="asset-key"
-                label="Schlüssel"
-                value={key}
-                onChange={setKey}
-                required
-                autoComplete="off"
-              />
-              <SearchableField
-                texts={[
-                  "Typ",
-                  assetTypeLabel(type),
-                  ...ASSET_TYPES.map((value) => ASSET_TYPE_LABELS[value]),
-                ]}
-              >
-                <Combobox
-                  id="asset-type"
-                  label="Typ"
-                  value={type}
-                  onChange={(value) => setType(value as AssetType)}
-                  options={typeOptions}
-                  required
-                />
-              </SearchableField>
-              <Field
-                id="asset-serial-number"
-                label="Seriennummer"
-                value={serialNumber}
-                onChange={setSerialNumber}
-                autoComplete="off"
-              />
-              <Field
-                id="asset-manufacturer"
-                label="Hersteller"
-                value={manufacturer}
-                onChange={setManufacturer}
-                autoComplete="off"
-              />
-            </div>
-            </FormSection>
+            {(() => {
+              const section =
+                formDefinition.sections.find((item) => item.id === "base") ??
+                {
+                  id: "base",
+                  title: null,
+                  custom: false,
+                  fields: [],
+                };
+              const title = resolveSectionTitle(section, metaLayout);
+              const meta = formSectionMeta(metaLayout, section.id);
+              const IconComponent = sectionIcon(
+                section.custom ? "forms" : (meta?.icon ?? "cash"),
+              );
+              const visibleFields = section.fields.filter(
+                (field) =>
+                  field.visible &&
+                  isAssetFieldId(field.id) &&
+                  field.id !== "thumbnail",
+              );
+              return (
+                <FormSection
+                  headingId="asset-base-heading"
+                  title={title}
+                  icon={IconComponent}
+                  className="min-w-0 flex-1"
+                >
+                  <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                    {visibleFields.map((field) => {
+                      const cellClass = [
+                        colSpanClass(field.colSpan),
+                        field.rowBreak ? "col-start-1" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ");
+
+                      if (field.id === "key") {
+                        return (
+                          <div key={field.id} className={cellClass}>
+                            <Field
+                              id="asset-key"
+                              label={formFieldLabel(metaLayout, field.id)}
+                              value={key}
+                              onChange={setKey}
+                              required={resolveFieldRequired(metaLayout, field)}
+                              autoComplete="off"
+                              readOnly={!resolveFieldActive(metaLayout, field)}
+                            />
+                          </div>
+                        );
+                      }
+
+                      if (field.id === "type") {
+                        return (
+                          <div key={field.id} className={cellClass}>
+                            <SearchableField
+                              texts={[
+                                formFieldLabel(metaLayout, field.id),
+                                assetTypeLabel(type),
+                                ...ASSET_TYPES.map((value) => ASSET_TYPE_LABELS[value]),
+                              ]}
+                            >
+                              <Combobox
+                                id="asset-type"
+                                label={formFieldLabel(metaLayout, field.id)}
+                                value={type}
+                                onChange={(value) => setType(value as AssetType)}
+                                options={typeOptions}
+                                required={resolveFieldRequired(metaLayout, field)}
+                              />
+                            </SearchableField>
+                          </div>
+                        );
+                      }
+
+                      if (field.id === "serialNumber") {
+                        return (
+                          <div key={field.id} className={cellClass}>
+                            <Field
+                              id="asset-serial-number"
+                              label={formFieldLabel(metaLayout, field.id)}
+                              value={serialNumber}
+                              onChange={setSerialNumber}
+                              autoComplete="off"
+                              readOnly={!resolveFieldActive(metaLayout, field)}
+                            />
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div key={field.id} className={cellClass}>
+                          <Field
+                            id="asset-manufacturer"
+                            label={formFieldLabel(metaLayout, field.id)}
+                            value={manufacturer}
+                            onChange={setManufacturer}
+                            autoComplete="off"
+                            readOnly={!resolveFieldActive(metaLayout, field)}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </FormSection>
+              );
+            })()}
           </div>
 
-          <FormSection
-            headingId="asset-references-heading"
-            title="Referenzen"
-            icon={IconLink}
-          >
-            <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-              <SearchableField
-                texts={[
-                  "Kostenstelle",
-                  costCenterKey,
-                  ...costCenterOptions.flatMap((item) => [item.key, item.name]),
-                ]}
+          {(() => {
+            const section =
+              formDefinition.sections.find((item) => item.id === "references") ??
+              {
+                id: "references",
+                title: null,
+                custom: false,
+                fields: [],
+              };
+            const title = resolveSectionTitle(section, metaLayout);
+            const meta = formSectionMeta(metaLayout, section.id);
+            const IconComponent = sectionIcon(
+              section.custom ? "forms" : (meta?.icon ?? "references"),
+            );
+            const visibleFields = section.fields.filter(
+              (field) => field.visible && isAssetFieldId(field.id),
+            );
+            if (visibleFields.length === 0) return null;
+            return (
+              <FormSection
+                headingId="asset-references-heading"
+                title={title}
+                icon={IconComponent}
               >
-                <Combobox
-                  id="asset-cost-center"
-                  label="Kostenstelle"
-                  value={costCenterKey}
-                  onChange={setCostCenterKey}
-                  options={costCenterComboboxOptions}
-                  required
-                  emptyText={
-                    costCenterOptions.length === 0
-                      ? "Keine Kostenstellen verfügbar."
-                      : "Keine Treffer"
-                  }
-                />
-              </SearchableField>
-            </div>
-          </FormSection>
+                <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                  {visibleFields.map((field) => {
+                    const cellClass = [
+                      colSpanClass(field.colSpan),
+                      field.rowBreak ? "col-start-1" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ");
+
+                    if (field.id === "parentKey") {
+                      return (
+                        <div key={field.id} className={cellClass}>
+                          <SearchableField
+                            texts={[
+                              formFieldLabel(metaLayout, field.id),
+                              parentKey,
+                              ...parentOptions.flatMap((item) => [
+                                item.value,
+                                item.label,
+                              ]),
+                            ]}
+                          >
+                            <Combobox
+                              id="asset-parent"
+                              label={formFieldLabel(metaLayout, field.id)}
+                              value={parentKey}
+                              onChange={setParentKey}
+                              options={parentOptions}
+                              required={
+                                parentRequired ||
+                                resolveFieldRequired(metaLayout, field)
+                              }
+                              emptyText={
+                                parentOptions.length === 0
+                                  ? "Keine passenden Assets verfügbar."
+                                  : "Keine Treffer"
+                              }
+                            />
+                          </SearchableField>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div key={field.id} className={cellClass}>
+                        <SearchableField
+                          texts={[
+                            formFieldLabel(metaLayout, field.id),
+                            costCenterKey,
+                            ...costCenterOptions.flatMap((item) => [
+                              item.key,
+                              item.name,
+                            ]),
+                          ]}
+                        >
+                          <Combobox
+                            id="asset-cost-center"
+                            label={formFieldLabel(metaLayout, field.id)}
+                            value={costCenterKey}
+                            onChange={setCostCenterKey}
+                            options={costCenterComboboxOptions}
+                            required={resolveFieldRequired(metaLayout, field)}
+                            emptyText={
+                              costCenterOptions.length === 0
+                                ? "Keine Kostenstellen verfügbar."
+                                : "Keine Treffer"
+                            }
+                          />
+                        </SearchableField>
+                      </div>
+                    );
+                  })}
+                </div>
+              </FormSection>
+            );
+          })()}
 
           {mode === "edit" && originalKey ? (
             <FormSection
@@ -817,6 +1060,7 @@ function Field(props: {
   onChange: (value: string) => void;
   required?: boolean;
   autoComplete?: string;
+  readOnly?: boolean;
 }) {
   return (
     <SearchableField texts={[props.label, props.value]}>
@@ -827,6 +1071,7 @@ function Field(props: {
         onChange={props.onChange}
         required={props.required}
         autoComplete={props.autoComplete}
+        readOnly={props.readOnly}
       />
     </SearchableField>
   );

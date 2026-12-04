@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { DbService, type DbClient } from "../db/db.service";
+import { DocumentsService } from "../documents/documents.service";
 import type { CreateOrderDto } from "./dto/create-order.dto";
 import type { UpdateOrderDto } from "./dto/update-order.dto";
 import {
@@ -129,7 +130,10 @@ function hoursToInterval(hours: number): string {
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    private readonly documents: DocumentsService,
+  ) {}
 
   async listForSite(siteUid: string): Promise<OrderPublic[]> {
     const result = await this.db.query<OrderRow>(
@@ -317,6 +321,7 @@ export class OrdersService {
     }
 
     await this.db.query(`DELETE FROM orders WHERE uid = $1`, [order.uid]);
+    await this.documents.removeAllForOrder(siteUid, order.uid);
   }
 
   private normalizeWriteInput(dto: CreateOrderDto | UpdateOrderDto): {

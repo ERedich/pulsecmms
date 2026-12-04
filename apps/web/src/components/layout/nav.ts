@@ -7,6 +7,7 @@ import {
   IconClipboardList,
   IconFiles,
   IconIdBadge2,
+  IconLayoutColumns,
   IconListTree,
   IconSettings,
   IconTruck,
@@ -30,5 +31,6 @@ export const NAV_ITEMS: NavItem[] = [
   { path: "/orders", label: "Aufträge", icon: IconClipboardList },
   { path: "/employees", label: "Mitarbeiter", icon: IconIdBadge2 },
   { path: "/users", label: "Benutzer", icon: IconUsers },
+  { path: "/layouts", label: "Layouteditor", icon: IconLayoutColumns },
   { path: "/settings", label: "Einstellungen", icon: IconSettings },
 ];

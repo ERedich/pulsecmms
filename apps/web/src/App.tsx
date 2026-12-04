@@ -10,6 +10,8 @@ import { DepartmentsPage } from "./pages/DepartmentsPage";
 import { DocumentsPage } from "./pages/DocumentsPage";
 import { EmployeeFormPage } from "./pages/EmployeeFormPage";
 import { EmployeesPage } from "./pages/EmployeesPage";
+import { LayoutFormPage } from "./pages/LayoutFormPage";
+import { LayoutsPage } from "./pages/LayoutsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { OrderFormPage } from "./pages/OrderFormPage";
 import { OrdersPage } from "./pages/OrdersPage";
@@ -46,6 +48,7 @@ export const router = createBrowserRouter([
       { path: "/asset-tree", element: <AssetTreePage /> },
       { path: "/documents", element: <DocumentsPage /> },
       { path: "/documents/assets/:key", element: <DocumentsPage /> },
+      { path: "/documents/orders/:key", element: <DocumentsPage /> },
       { path: "/orders", element: <OrdersPage /> },
       { path: "/orders/new", element: <OrderFormPage /> },
       { path: "/orders/:key/edit", element: <OrderFormPage /> },
@@ -55,6 +58,10 @@ export const router = createBrowserRouter([
       { path: "/users", element: <UsersPage /> },
       { path: "/users/new", element: <UserFormPage /> },
       { path: "/users/:key/edit", element: <UserFormPage /> },
+      { path: "/layouts", element: <LayoutsPage /> },
+      { path: "/layouts/new", element: <LayoutFormPage /> },
+      { path: "/layouts/system/:key", element: <LayoutFormPage /> },
+      { path: "/layouts/:key/edit", element: <LayoutFormPage /> },
       { path: "/settings", element: <SettingsPage /> },
       { path: "/settings/:key/edit", element: <SettingFormPage /> },
     ],

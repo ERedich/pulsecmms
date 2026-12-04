@@ -21,7 +21,7 @@ import {
   type DocumentPublic,
 } from "./document.types";
 
-type AssetRef = {
+type DocumentRecordRef = {
   uid: string;
   key: string;
 };
@@ -47,16 +47,16 @@ export class DocumentsService {
     const app = this.assertApp(appRaw);
 
     if (recordKey && recordKey.length > 0) {
-      const asset = await this.findAssetByKey(siteUid, recordKey);
-      if (!asset) {
+      const record = await this.findRecordByKey(siteUid, app, recordKey);
+      if (!record) {
         throw new NotFoundException("Datensatz nicht gefunden");
       }
-      const stored = await listRecordDocuments(siteUid, app, asset.uid);
-      return stored.map((doc) => this.toPublic(doc, app, asset.key));
+      const stored = await listRecordDocuments(siteUid, app, record.uid);
+      return stored.map((doc) => this.toPublic(doc, app, record.key));
     }
 
     const stored = await listAppDocuments(siteUid, app);
-    const keyByUid = await this.assetKeyByUid(siteUid);
+    const keyByUid = await this.recordKeyByUid(siteUid, app);
     const docs: DocumentPublic[] = [];
     for (const doc of stored) {
       const recordKeyResolved = keyByUid.get(doc.recordUid);
@@ -78,7 +78,7 @@ export class DocumentsService {
     if (byUid.size === 0) {
       return {};
     }
-    const keyByUid = await this.assetKeyByUid(siteUid);
+    const keyByUid = await this.recordKeyByUid(siteUid, app);
     const result: Record<string, number> = {};
     for (const [uid, count] of byUid) {
       const key = keyByUid.get(uid);
@@ -89,8 +89,9 @@ export class DocumentsService {
     return result;
   }
 
-  async uploadForAsset(
+  async uploadForRecord(
     siteUid: string,
+    app: DocumentApp,
     key: string,
     files: Array<{ originalname: string; size: number; buffer: Buffer }>,
   ): Promise<DocumentPublic[]> {
@@ -98,9 +99,9 @@ export class DocumentsService {
       throw new BadRequestException("Dokument-Datei fehlt");
     }
 
-    const asset = await this.findAssetByKey(siteUid, key);
-    if (!asset) {
-      throw new NotFoundException("Asset nicht gefunden");
+    const record = await this.findRecordByKey(siteUid, app, key);
+    if (!record) {
+      throw new NotFoundException("Datensatz nicht gefunden");
     }
 
     const uploaded: DocumentPublic[] = [];
@@ -114,8 +115,8 @@ export class DocumentsService {
       try {
         filename = await writeDocumentFile(
           siteUid,
-          "assets",
-          asset.uid,
+          app,
+          record.uid,
           file.originalname,
           file.buffer,
         );
@@ -124,29 +125,30 @@ export class DocumentsService {
           error instanceof Error ? error.message : "Upload fehlgeschlagen";
         throw new BadRequestException(message);
       }
-      const listed = await listRecordDocuments(siteUid, "assets", asset.uid);
+      const listed = await listRecordDocuments(siteUid, app, record.uid);
       const meta = listed.find((item) => item.name === filename);
       if (!meta) {
         throw new BadRequestException("Upload fehlgeschlagen");
       }
-      uploaded.push(this.toPublic(meta, "assets", asset.key));
+      uploaded.push(this.toPublic(meta, app, record.key));
     }
     return uploaded;
   }
 
   async resolveDownloadPath(
     siteUid: string,
+    app: DocumentApp,
     key: string,
     filename: string,
   ): Promise<{ absolute: string; filename: string }> {
-    const asset = await this.findAssetByKey(siteUid, key);
-    if (!asset) {
-      throw new NotFoundException("Asset nicht gefunden");
+    const record = await this.findRecordByKey(siteUid, app, key);
+    if (!record) {
+      throw new NotFoundException("Datensatz nicht gefunden");
     }
     const absolute = absoluteDocumentPath(
       siteUid,
-      "assets",
-      asset.uid,
+      app,
+      record.uid,
       filename,
     );
     if (!absolute) {
@@ -162,17 +164,18 @@ export class DocumentsService {
 
   async deleteForAsset(
     siteUid: string,
+    app: DocumentApp,
     key: string,
     filename: string,
   ): Promise<void> {
-    const asset = await this.findAssetByKey(siteUid, key);
-    if (!asset) {
-      throw new NotFoundException("Asset nicht gefunden");
+    const record = await this.findRecordByKey(siteUid, app, key);
+    if (!record) {
+      throw new NotFoundException("Datensatz nicht gefunden");
     }
     const removed = await removeDocumentFile(
       siteUid,
-      "assets",
-      asset.uid,
+      app,
+      record.uid,
       filename,
     );
     if (!removed) {
@@ -182,6 +185,10 @@ export class DocumentsService {
 
   async removeAllForAsset(siteUid: string, assetUid: string): Promise<void> {
     await removeRecordDocumentsDir(siteUid, "assets", assetUid);
+  }
+
+  async removeAllForOrder(siteUid: string, orderUid: string): Promise<void> {
+    await removeRecordDocumentsDir(siteUid, "orders", orderUid);
   }
 
   private toPublic(
@@ -198,13 +205,24 @@ export class DocumentsService {
     };
   }
 
-  private async findAssetByKey(
+  private async findRecordByKey(
     siteUid: string,
+    app: DocumentApp,
     key: string,
-  ): Promise<AssetRef | null> {
-    const result = await this.db.query<AssetRef>(
+  ): Promise<DocumentRecordRef | null> {
+    if (app === "assets") {
+      const result = await this.db.query<DocumentRecordRef>(
+        `SELECT uid, key
+         FROM assets
+         WHERE fk_site = $1 AND key = $2
+         LIMIT 1`,
+        [siteUid, key],
+      );
+      return result.rows[0] ?? null;
+    }
+    const result = await this.db.query<DocumentRecordRef>(
       `SELECT uid, key
-       FROM assets
+       FROM orders
        WHERE fk_site = $1 AND key = $2
        LIMIT 1`,
       [siteUid, key],
@@ -212,11 +230,18 @@ export class DocumentsService {
     return result.rows[0] ?? null;
   }
 
-  private async assetKeyByUid(siteUid: string): Promise<Map<string, string>> {
+  private async recordKeyByUid(
+    siteUid: string,
+    app: DocumentApp,
+  ): Promise<Map<string, string>> {
     const result = await this.db.query<{ uid: string; key: string }>(
-      `SELECT uid, key
-       FROM assets
-       WHERE fk_site = $1`,
+      app === "assets"
+        ? `SELECT uid, key
+           FROM assets
+           WHERE fk_site = $1`
+        : `SELECT uid, key
+           FROM orders
+           WHERE fk_site = $1`,
       [siteUid],
     );
     return new Map(result.rows.map((row) => [row.uid, row.key]));

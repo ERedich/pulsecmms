@@ -1,9 +1,10 @@
-import { getAccessToken } from "./auth";
+import { getAccessToken, type SiteRef } from "./auth";
 
 export type ManagedCostCenter = {
   uid: string;
   key: string;
   name: string;
+  site: SiteRef;
 };
 
 export type CostCenterWriteInput = {

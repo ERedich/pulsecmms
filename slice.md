@@ -64,6 +64,7 @@ Nach Login Start auf `/sites`. Sidebar aus `apps/web/src/components/layout/nav.t
 | `/orders` | Aufträge |
 | `/employees` | Mitarbeiter |
 | `/users` | Benutzer |
+| `/layouts` | Layouteditor |
 | `/settings` | Einstellungen |
 
 Jede Fach-App folgt dem Muster **LP** (Liste) und **EP** (Anlegen/Bearbeiten):
@@ -73,6 +74,7 @@ Jede Fach-App folgt dem Muster **LP** (Liste) und **EP** (Anlegen/Bearbeiten):
 - Bearbeiten: `/{entity}/:key/edit`
 
 Ausnahme **Einstellungen**: Reiter statt CRUD; nur Bearbeiten-EP.
+Ausnahme **Layouteditor**: Systemlayouts nur lesbar (`/layouts/system/:key`); Anlegen nur als Kopie (`/layouts/new?source=`).
 
 Router: `apps/web/src/App.tsx`. Aufbau von Optionsleiste, Tabelle, Formular und Animation: [App Guidelines](guidelines.md#app-guidelines).
 
@@ -87,7 +89,7 @@ Router: `apps/web/src/App.tsx`. Aufbau von Optionsleiste, Tabelle, Formular und 
 | EP | Schlüssel, Name, Farbcode (`#RRGGBB`) |
 | API | `GET/POST /api/sites`, `GET/PATCH/DELETE /api/sites/:key` |
 | Tabelle | `sites` (Wurzel, ohne `fk_site`) |
-| Löschen | `409`, solange Referenz in `users`, `user_secondary_sites`, `cost_centers`, `employees`, `assets` oder `settings` |
+| Löschen | `409`, solange Referenz in `users`, `user_secondary_sites`, `cost_centers`, `employees`, `assets`, `settings` oder `layouts` |
 
 Alle Sites sind sichtbar und pflegbar. `colorCode` steckt auch in Auth-/User-Antworten (`SiteRef`).
 
@@ -96,13 +98,26 @@ Alle Sites sind sichtbar und pflegbar. `colorCode` steckt auch in Auth-/User-Ant
 | Schicht | Inhalt |
 | --- | --- |
 | Route | `/cost-centers`, `/cost-centers/new`, `/cost-centers/:key/edit` |
-| LP | Schlüssel, Name |
-| EP | Schlüssel, Name; Mandant nur lesbar |
+| LP | aus aufgelöstem Layout (`cost-centers`); Baselayout Schlüssel, Name; Mandant ausgeblendet |
+| EP | aus `definition.form` des aufgelösten Layouts; Default Schlüssel, Name; Mandant nur lesbar |
 | API | `GET/POST /api/cost-centers`, `GET/PATCH/DELETE /api/cost-centers/:key` |
 | Tabelle | `cost_centers` |
 | Löschen | `409`, solange `assets.fk_cost_center` darauf zeigt |
 
-Scope: nur `fk_site` = Hauptmandant.
+Scope: nur `fk_site` = Hauptmandant. LP und EP über Layouts (`list` / `form`).
+
+### Layouteditor
+
+| Schicht | Inhalt |
+| --- | --- |
+| Route | `/layouts`, `/layouts/new?source=&view=`, `/layouts/system/:key?view=`, `/layouts/:key/edit?view=` |
+| LP | Art, Ansicht (LP/EP), Schlüssel, Name, App, Zugewiesene; nach App gruppiert |
+| EP | LP/EP-Umschalter; LP: Spalten/Sort/Gruppe; EP: FormSections-Grid; Zuweisung gemeinsam; Sonstiges |
+| API | `GET/POST /api/layouts`, `GET /api/layouts/resolved`, `GET /api/layouts/system/:key`, `GET/PATCH/DELETE /api/layouts/:key` |
+| Tabellen | `layouts` (`definition` = `{list,form}`), `user_layout_assignments`; Systemlayouts im Code |
+| Löschen | nur Kundenlayouts (LP+EP); Zuweisungen fallen auf Systemlayout zurück |
+
+Scope: Kundenlayouts nur `fk_site` = Hauptmandant. Zuweisung pro App gilt für LP und EP. Systemlayout `cost-centers` mit list+form.
 
 ### Abteilungen
 
@@ -237,7 +252,10 @@ erDiagram
   sites ||--o{ assets : fk_site
   sites ||--o{ orders : fk_site
   sites ||--o{ settings : fk_site
+  sites ||--o{ layouts : fk_site
   users ||--o{ user_secondary_sites : fk_user
+  users ||--o{ user_layout_assignments : fk_user
+  layouts ||--o{ user_layout_assignments : fk_layout
   sites ||--o{ user_secondary_sites : fk_secondary_site
   employees |o--o| users : fk_employee
   cost_centers ||--o{ assets : fk_cost_center
@@ -315,6 +333,21 @@ erDiagram
     text key
     uuid fk_site FK
     jsonb value
+  }
+  layouts {
+    uuid uid PK
+    text key
+    text name
+    text app_key
+    uuid fk_site FK
+    text source_system_key
+    jsonb definition
+  }
+  user_layout_assignments {
+    uuid uid PK
+    uuid fk_user FK
+    text app_key
+    uuid fk_layout FK
   }
 ```
 

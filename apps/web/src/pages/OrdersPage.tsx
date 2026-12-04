@@ -1,10 +1,13 @@
 import {
   IconChevronDown,
   IconChevronUp,
+  IconChecklist,
+  IconPaperclip,
   IconPencil,
   IconPlus,
   IconSelector,
   IconTrash,
+  IconVersions,
 } from "@tabler/icons-react";
 import {
   useCallback,
@@ -14,6 +17,11 @@ import {
   type MouseEvent,
 } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import {
+  OrderReferenceModal,
+  type OrderReferenceType,
+} from "../components/OrderReferenceModal";
+import { TruncatedCell } from "../components/TruncatedCell";
 import { AppTitle } from "../components/layout/AppTitle";
 import { OptionsActions } from "../components/layout/OptionsActions";
 import {
@@ -23,6 +31,14 @@ import {
   useRegisterGlobalSearch,
 } from "../lib/globalSearch";
 import {
+  columnLabel,
+  LayoutsApiError,
+  listColumnWidthStyle,
+  resolveLayout,
+  type LayoutSortDefinition,
+  type ManagedLayout,
+} from "../lib/layouts";
+import {
   ORDER_STATUS_META,
   ORDER_TYPE_META,
   OrdersApiError,
@@ -31,6 +47,7 @@ import {
   listOrders,
   type ManagedOrder,
 } from "../lib/orders";
+import { getDocumentCounts } from "../lib/documents";
 import { setPanelTransitionDirection } from "../lib/panelTransition";
 import { tokenTone } from "../lib/tokenTone";
 
@@ -45,10 +62,9 @@ type SortColumn =
   | "departmentKey"
   | "employeeName"
   | "supplierName"
+  | "references"
   | "plannedStart"
   | "plannedEnd";
-type SortDirection = "asc" | "desc";
-
 type ColumnFilters = Record<SortColumn, string>;
 
 const EMPTY_FILTERS: ColumnFilters = {
@@ -62,8 +78,15 @@ const EMPTY_FILTERS: ColumnFilters = {
   departmentKey: "",
   employeeName: "",
   supplierName: "",
+  references: "",
   plannedStart: "",
   plannedEnd: "",
+};
+
+type ReferenceCounts = {
+  documents: number;
+  bom: number;
+  checklist: number;
 };
 
 function assignmentLabel(external: boolean): string {
@@ -74,6 +97,7 @@ function compareOrders(
   a: ManagedOrder,
   b: ManagedOrder,
   column: SortColumn,
+  referenceCounts: Record<string, ReferenceCounts>,
 ): number {
   switch (column) {
     case "key":
@@ -102,6 +126,11 @@ function compareOrders(
       return (a.employeeName ?? "").localeCompare(b.employeeName ?? "", "de");
     case "supplierName":
       return (a.supplierName ?? "").localeCompare(b.supplierName ?? "", "de");
+    case "references":
+      return (
+        (referenceCounts[a.key]?.documents ?? 0) -
+        (referenceCounts[b.key]?.documents ?? 0)
+      );
     case "plannedStart":
       return (
         new Date(a.plannedStart).getTime() - new Date(b.plannedStart).getTime()
@@ -113,21 +142,34 @@ function compareOrders(
   }
 }
 
-function matchesFilters(order: ManagedOrder, filters: ColumnFilters): boolean {
-  return (
-    textIncludes(order.key, filters.key) &&
-    textIncludes(order.title, filters.title) &&
-    textIncludes(ORDER_TYPE_META[order.type].label, filters.type) &&
-    textIncludes(ORDER_STATUS_META[order.status].label, filters.status) &&
-    textIncludes(assignmentLabel(order.external), filters.external) &&
-    textIncludes(order.assetKey, filters.assetKey) &&
-    textIncludes(order.costCenterKey, filters.costCenterKey) &&
-    textIncludes(order.departmentKey ?? "", filters.departmentKey) &&
-    textIncludes(order.employeeName ?? "", filters.employeeName) &&
-    textIncludes(order.supplierName ?? "", filters.supplierName) &&
-    textIncludes(formatDateTime(order.plannedStart), filters.plannedStart) &&
-    textIncludes(formatDateTime(order.plannedEnd), filters.plannedEnd)
-  );
+function compareBySort(
+  a: ManagedOrder,
+  b: ManagedOrder,
+  sort: LayoutSortDefinition[],
+  referenceCounts: Record<string, ReferenceCounts>,
+): number {
+  for (const entry of sort) {
+    if (!isOrderColumnId(entry.columnId)) continue;
+    const result = compareOrders(a, b, entry.columnId, referenceCounts);
+    if (result !== 0) {
+      return entry.direction === "asc" ? result : -result;
+    }
+  }
+  return 0;
+}
+
+function matchesFilters(
+  order: ManagedOrder,
+  filters: ColumnFilters,
+  visibleColumns: SortColumn[],
+  referenceCounts: Record<string, ReferenceCounts>,
+): boolean {
+  for (const column of visibleColumns) {
+    if (!textIncludes(orderCellText(order, column, referenceCounts), filters[column])) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function searchableOrderText(order: ManagedOrder): string[] {
@@ -151,25 +193,130 @@ function searchableOrderText(order: ManagedOrder): string[] {
   ];
 }
 
+function searchableReferenceText(counts: ReferenceCounts): string[] {
+  return [
+    `${counts.documents} Dokumente`,
+    `${counts.bom} Stücklisten`,
+    `${counts.checklist} Checklisten`,
+  ];
+}
+
+function isOrderColumnId(value: string): value is SortColumn {
+  return value in EMPTY_FILTERS;
+}
+
+function orderCellText(
+  order: ManagedOrder,
+  column: SortColumn,
+  referenceCounts: Record<string, ReferenceCounts>,
+): string {
+  const counts = referenceCounts[order.key] ?? {
+    documents: 0,
+    bom: 0,
+    checklist: 0,
+  };
+  switch (column) {
+    case "key":
+      return order.key;
+    case "title":
+      return order.title;
+    case "type":
+      return ORDER_TYPE_META[order.type].label;
+    case "status":
+      return ORDER_STATUS_META[order.status].label;
+    case "external":
+      return assignmentLabel(order.external);
+    case "assetKey":
+      return order.assetKey;
+    case "costCenterKey":
+      return order.costCenterKey;
+    case "departmentKey":
+      return order.departmentKey ?? "—";
+    case "employeeName":
+      return order.employeeName ?? "—";
+    case "supplierName":
+      return order.supplierName ?? "—";
+    case "references":
+      return searchableReferenceText(counts).join(" · ");
+    case "plannedStart":
+      return formatDateTime(order.plannedStart);
+    case "plannedEnd":
+      return formatDateTime(order.plannedEnd);
+  }
+}
+
+const FALLBACK_FIELDS: ManagedLayout["fields"] = [
+  { id: "key", label: "Schlüssel", sectionId: "misc", requiredListVisible: true, requiredFormVisible: true, required: true, active: false, systemAttributes: true },
+  { id: "title", label: "Bezeichnung", sectionId: "order", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+  { id: "type", label: "Art", sectionId: "order", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+  { id: "status", label: "Status", sectionId: "order", requiredListVisible: true, requiredFormVisible: false, required: false, active: false, systemAttributes: false },
+  { id: "external", label: "Vergabe", sectionId: "order", requiredListVisible: true, requiredFormVisible: true, required: false, active: true, systemAttributes: false },
+  { id: "assetKey", label: "Asset", sectionId: "references", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+  { id: "costCenterKey", label: "Kostenstelle", sectionId: "references", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+  { id: "departmentKey", label: "Abteilung", sectionId: "references", requiredListVisible: true, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+  { id: "employeeName", label: "Verantwortlich", sectionId: "references", requiredListVisible: true, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+  { id: "supplierName", label: "Lieferant", sectionId: "references", requiredListVisible: true, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+  { id: "references", label: "Referenzen", sectionId: "misc", requiredListVisible: true, requiredFormVisible: false, required: false, active: false, systemAttributes: false },
+  { id: "plannedStart", label: "Start", sectionId: "schedule", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+  { id: "plannedEnd", label: "Ende", sectionId: "schedule", requiredListVisible: true, requiredFormVisible: true, required: false, active: false, systemAttributes: true },
+];
+
 export function OrdersPage() {
   const navigate = useNavigate();
   useRegisterGlobalSearch("lp");
   const searchQuery = useGlobalSearchQuery();
   const [orders, setOrders] = useState<ManagedOrder[]>([]);
+  const [layout, setLayout] = useState<ManagedLayout | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [selectionAnchorIndex, setSelectionAnchorIndex] = useState(0);
-  const [sortColumn, setSortColumn] = useState<SortColumn>("plannedStart");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
+  const [sessionSort, setSessionSort] = useState<LayoutSortDefinition[] | null>(
+    null,
+  );
   const [filters, setFilters] = useState<ColumnFilters>(EMPTY_FILTERS);
+  const [referenceCounts, setReferenceCounts] = useState<
+    Record<string, ReferenceCounts>
+  >({});
+  const [referenceModal, setReferenceModal] = useState<{
+    orderKey: string;
+    assetKey: string;
+    type: OrderReferenceType;
+  } | null>(null);
+
+  const refreshReferenceCounts = useCallback(async (orderList: ManagedOrder[]) => {
+    const [orderDocumentCounts, assetDocumentCounts] = await Promise.all([
+      getDocumentCounts("orders"),
+      getDocumentCounts("assets"),
+    ]);
+    setReferenceCounts(
+      Object.fromEntries(
+        orderList.map((order) => [
+          order.key,
+          {
+            documents:
+              (orderDocumentCounts[order.key] ?? 0) +
+              (assetDocumentCounts[order.assetKey] ?? 0),
+            bom: 0,
+            checklist: 0,
+          },
+        ]),
+      ),
+    );
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const next = await listOrders();
+      const [next, nextLayout] = await Promise.all([
+        listOrders(),
+        resolveLayout("orders"),
+      ]);
       setOrders(next);
+      setLayout(nextLayout);
+      await refreshReferenceCounts(next);
+      setSessionSort(null);
       setSelectedKeys((prev) => {
         const valid = new Set(next.map((item) => item.key));
         const kept = new Set<string>();
@@ -180,31 +327,69 @@ export function OrdersPage() {
       });
     } catch (err) {
       setError(
-        err instanceof OrdersApiError
+        err instanceof OrdersApiError || err instanceof LayoutsApiError
           ? err.message
           : "Aufträge konnten nicht geladen werden",
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refreshReferenceCounts]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  const visibleColumns = useMemo(() => {
+    if (!layout) {
+      return [
+        "key",
+        "title",
+        "type",
+        "status",
+        "external",
+        "assetKey",
+        "costCenterKey",
+        "departmentKey",
+        "employeeName",
+        "supplierName",
+        "references",
+        "plannedStart",
+        "plannedEnd",
+      ] as SortColumn[];
+    }
+    return layout.definition.list.columns
+      .filter((column) => column.visible && isOrderColumnId(column.id))
+      .map((column) => column.id as SortColumn);
+  }, [layout]);
+
+  const activeSort = useMemo(() => {
+    if (sessionSort && sessionSort.length > 0) return sessionSort;
+    if (layout?.definition.list.sort.length) return layout.definition.list.sort;
+    return [{ columnId: "plannedStart", direction: "desc" as const }];
+  }, [layout, sessionSort]);
+
+  const primarySort = activeSort[0] ?? {
+    columnId: "plannedStart",
+    direction: "desc" as const,
+  };
+
   const visibleOrders = useMemo(() => {
     const filtered = orders.filter(
       (item) =>
-        matchesFilters(item, filters) &&
-        matchesAnyField(searchQuery, searchableOrderText(item)),
+        matchesFilters(item, filters, visibleColumns, referenceCounts) &&
+        matchesAnyField(searchQuery, [
+          ...searchableOrderText(item),
+          ...searchableReferenceText(referenceCounts[item.key] ?? {
+            documents: 0,
+            bom: 0,
+            checklist: 0,
+          }),
+        ]),
     );
-    filtered.sort((a, b) => {
-      const result = compareOrders(a, b, sortColumn);
-      return sortDirection === "asc" ? result : -result;
-    });
+    filtered.sort((a, b) => compareBySort(a, b, activeSort, referenceCounts));
     return filtered;
-  }, [orders, filters, searchQuery, sortColumn, sortDirection]);
+  }, [activeSort, filters, orders, referenceCounts, searchQuery, visibleColumns]);
 
   useEffect(() => {
     const visible = new Set(visibleOrders.map((item) => item.key));
@@ -224,12 +409,23 @@ export function OrdersPage() {
   }
 
   function toggleSort(column: SortColumn) {
-    if (sortColumn === column) {
-      setSortDirection((dir) => (dir === "asc" ? "desc" : "asc"));
-      return;
-    }
-    setSortColumn(column);
-    setSortDirection(column === "plannedStart" ? "desc" : "asc");
+    setSessionSort((prev) => {
+      const current = prev?.[0] ?? activeSort[0];
+      if (current?.columnId === column) {
+        return [
+          {
+            columnId: column,
+            direction: current.direction === "asc" ? "desc" : "asc",
+          },
+        ];
+      }
+      return [
+        {
+          columnId: column,
+          direction: column === "plannedStart" ? "desc" : "asc",
+        },
+      ];
+    });
   }
 
   function selectRow(event: MouseEvent, index: number, key: string) {
@@ -313,29 +509,34 @@ export function OrdersPage() {
         ? "Keine Treffer für die aktuelle Suche."
         : "Keine Treffer für die aktuellen Filter.";
 
-  const columns: Array<{ column: SortColumn; label: string; filter: string }> =
-    [
-      { column: "key", label: "Schlüssel", filter: "Schlüssel filtern" },
-      { column: "title", label: "Bezeichnung", filter: "Bezeichnung filtern" },
-      { column: "type", label: "Art", filter: "Art filtern" },
-      { column: "status", label: "Status", filter: "Status filtern" },
-      { column: "external", label: "Vergabe", filter: "Vergabe filtern" },
-      { column: "assetKey", label: "Asset", filter: "Asset filtern" },
-      {
-        column: "costCenterKey",
-        label: "Kostenstelle",
-        filter: "Kostenstelle filtern",
-      },
-      { column: "departmentKey", label: "Abteilung", filter: "Abteilung filtern" },
-      {
-        column: "employeeName",
-        label: "Verantwortlich",
-        filter: "Verantwortlich filtern",
-      },
-      { column: "supplierName", label: "Lieferant", filter: "Lieferant filtern" },
-      { column: "plannedStart", label: "Start", filter: "Start filtern" },
-      { column: "plannedEnd", label: "Ende", filter: "Ende filtern" },
-    ];
+  const columns: SortColumn[] =
+    visibleColumns.length > 0
+      ? visibleColumns
+      : [
+          "key",
+          "title",
+          "type",
+          "status",
+          "external",
+          "assetKey",
+          "costCenterKey",
+          "departmentKey",
+          "employeeName",
+          "supplierName",
+          "references",
+          "plannedStart",
+          "plannedEnd",
+        ];
+  const widthById = new Map(
+    (layout?.definition.list.columns ?? []).map((column) => [
+      column.id,
+      column.width,
+    ]),
+  );
+  const sizedColumns = columns.map((id) => ({
+    id,
+    width: widthById.get(id) ?? null,
+  }));
 
   return (
     <div className="panel-transition">
@@ -417,16 +618,20 @@ export function OrdersPage() {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1280px] border-collapse text-left text-sm">
+        <table className="table-fixed w-full min-w-[1280px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-outline-variant text-xs font-medium tracking-wide text-on-surface-variant uppercase">
-              {columns.map((col) => (
+              {sizedColumns.map((column, index) => (
                 <SortableHeader
-                  key={col.column}
-                  label={col.label}
-                  column={col.column}
-                  activeColumn={sortColumn}
-                  direction={sortDirection}
+                  key={column.id}
+                  label={columnLabel(
+                    layout ?? { fields: FALLBACK_FIELDS },
+                    column.id,
+                  )}
+                  column={column.id}
+                  activeColumn={primarySort.columnId as SortColumn}
+                  direction={primarySort.direction}
+                  widthStyle={listColumnWidthStyle(sizedColumns, index)}
                   onSort={toggleSort}
                 />
               ))}
@@ -435,12 +640,16 @@ export function OrdersPage() {
               className="border-b border-outline-variant bg-surface-container-low"
               onClick={(event) => event.stopPropagation()}
             >
-              {columns.map((col) => (
-                <th key={col.column} className="px-3 py-2 font-normal">
+              {sizedColumns.map((column, index) => (
+                <th
+                  key={column.id}
+                  className="px-3 py-2 font-normal"
+                  style={listColumnWidthStyle(sizedColumns, index)}
+                >
                   <ColumnFilterInput
-                    label={col.filter}
-                    value={filters[col.column]}
-                    onChange={(value) => setFilter(col.column, value)}
+                    label={`${columnLabel(layout ?? { fields: FALLBACK_FIELDS }, column.id)} filtern`}
+                    value={filters[column.id]}
+                    onChange={(value) => setFilter(column.id, value)}
                   />
                 </th>
               ))}
@@ -481,34 +690,49 @@ export function OrdersPage() {
                     ].join(" ")}
                     aria-selected={isSelected}
                   >
-                    <td className="px-3 py-3 font-semibold">{item.key}</td>
-                    <td className="px-3 py-3">{item.title}</td>
-                    <td className="px-3 py-3">
-                      <OrderChip
-                        label={ORDER_TYPE_META[item.type].label}
-                        color={ORDER_TYPE_META[item.type].color}
-                      />
-                    </td>
-                    <td className="px-3 py-3">
-                      <OrderChip
-                        label={ORDER_STATUS_META[item.status].label}
-                        color={ORDER_STATUS_META[item.status].color}
-                      />
-                    </td>
-                    <td className="px-3 py-3">
-                      {assignmentLabel(item.external)}
-                    </td>
-                    <td className="px-3 py-3">{item.assetKey}</td>
-                    <td className="px-3 py-3">{item.costCenterKey}</td>
-                    <td className="px-3 py-3">{item.departmentKey ?? "—"}</td>
-                    <td className="px-3 py-3">{item.employeeName ?? "—"}</td>
-                    <td className="px-3 py-3">{item.supplierName ?? "—"}</td>
-                    <td className="px-3 py-3">
-                      {formatDateTime(item.plannedStart)}
-                    </td>
-                    <td className="px-3 py-3">
-                      {formatDateTime(item.plannedEnd)}
-                    </td>
+                    {sizedColumns.map((column, index) => (
+                      <td
+                        key={column.id}
+                        className={[
+                          "px-3 py-3",
+                          column.id === "key" ? "font-semibold" : "",
+                        ].join(" ")}
+                        style={listColumnWidthStyle(sizedColumns, index)}
+                      >
+                        {column.id === "type" ? (
+                          <OrderChip
+                            label={ORDER_TYPE_META[item.type].label}
+                            color={ORDER_TYPE_META[item.type].color}
+                          />
+                        ) : column.id === "status" ? (
+                          <OrderChip
+                            label={ORDER_STATUS_META[item.status].label}
+                            color={ORDER_STATUS_META[item.status].color}
+                          />
+                        ) : column.id === "references" ? (
+                          <ReferenceCell
+                            counts={referenceCounts[item.key] ?? {
+                              documents: 0,
+                              bom: 0,
+                              checklist: 0,
+                            }}
+                            onOpen={(type) =>
+                              setReferenceModal({
+                                orderKey: item.key,
+                                assetKey: item.assetKey,
+                                type,
+                              })
+                            }
+                          />
+                        ) : (
+                          <TruncatedCell
+                            tooltip={orderCellText(item, column.id, referenceCounts)}
+                          >
+                            {orderCellText(item, column.id, referenceCounts)}
+                          </TruncatedCell>
+                        )}
+                      </td>
+                    ))}
                   </tr>
                 );
               })
@@ -516,25 +740,97 @@ export function OrdersPage() {
           </tbody>
         </table>
       </div>
+
+      {referenceModal ? (
+        <OrderReferenceModal
+          type={referenceModal.type}
+          orderKey={referenceModal.orderKey}
+          assetKey={referenceModal.assetKey}
+          onClose={() => setReferenceModal(null)}
+          onDocumentsChanged={() => {
+            void refreshReferenceCounts(orders);
+          }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function ReferenceCell(props: {
+  counts: ReferenceCounts;
+  onOpen: (type: OrderReferenceType) => void;
+}) {
+  return (
+    <div className="inline-flex items-center gap-3">
+      <ReferenceIcon
+        icon={IconPaperclip}
+        count={props.counts.documents}
+        title={`${props.counts.documents} Dokumente`}
+        onClick={() => props.onOpen("documents")}
+      />
+      <ReferenceIcon
+        icon={IconVersions}
+        count={props.counts.bom}
+        title={`${props.counts.bom} Stücklisten`}
+        onClick={() => props.onOpen("bom")}
+      />
+      <ReferenceIcon
+        icon={IconChecklist}
+        count={props.counts.checklist}
+        title={`${props.counts.checklist} Checklisten`}
+        onClick={() => props.onOpen("checklist")}
+      />
+    </div>
+  );
+}
+
+function ReferenceIcon(props: {
+  icon: typeof IconPaperclip;
+  count: number;
+  title: string;
+  onClick: () => void;
+}) {
+  const Icon = props.icon;
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        props.onClick();
+      }}
+      className={[
+        "relative inline-flex h-6 w-6 items-center justify-center rounded transition-opacity hover:bg-surface-container-high",
+        props.count > 0 ? "opacity-100" : "opacity-30",
+      ].join(" ")}
+      title={props.title}
+      aria-label={props.title}
+    >
+      <Icon size={16} stroke={1.75} aria-hidden />
+      {props.count > 0 ? (
+        <span className="absolute -top-1 -right-2 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-4 font-semibold text-on-primary">
+          {props.count}
+        </span>
+      ) : null}
+    </button>
   );
 }
 
 function OrderChip(props: { label: string; color: string }) {
   const tone = tokenTone(props.color);
   return (
-    <span
-      title={props.label}
-      className={[
-        "inline-flex h-6 max-w-full items-center rounded px-2 text-xs font-semibold",
-        tone ? "" : "bg-surface-container-high text-on-surface",
-      ]
-        .filter(Boolean)
-        .join(" ")}
-      style={tone ?? undefined}
-    >
-      <span className="truncate">{props.label}</span>
-    </span>
+    <TruncatedCell tooltip={props.label}>
+      <span
+        className={[
+          "inline-flex h-6 min-w-0 max-w-full items-center rounded px-2 text-xs font-semibold",
+          tone ? "" : "bg-surface-container-high text-on-surface",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        style={tone ?? undefined}
+      >
+        <span className="truncate">{props.label}</span>
+      </span>
+    </TruncatedCell>
   );
 }
 
@@ -560,7 +856,8 @@ function SortableHeader(props: {
   label: string;
   column: SortColumn;
   activeColumn: SortColumn;
-  direction: SortDirection;
+  direction: LayoutSortDefinition["direction"];
+  widthStyle?: { width: string };
   onSort: (column: SortColumn) => void;
 }) {
   const isActive = props.activeColumn === props.column;
@@ -571,29 +868,35 @@ function SortableHeader(props: {
     : "none";
 
   return (
-    <th className="px-3 py-3 font-medium" aria-sort={ariaSort}>
+    <th
+      className="px-3 py-3 font-medium"
+      aria-sort={ariaSort}
+      style={props.widthStyle}
+    >
       <button
         type="button"
         onClick={() => props.onSort(props.column)}
         className={[
-          "inline-flex items-center gap-1 uppercase transition-colors",
+          "inline-flex w-full min-w-0 items-center gap-1 uppercase transition-colors",
           isActive
             ? "text-on-surface"
             : "text-on-surface-variant hover:text-on-surface",
         ].join(" ")}
       >
-        <span>{props.label}</span>
+        <TruncatedCell tooltip={props.label} className="min-w-0 flex-1">
+          {props.label}
+        </TruncatedCell>
         {isActive ? (
           props.direction === "asc" ? (
-            <IconChevronUp size={14} stroke={2} aria-hidden />
+            <IconChevronUp size={14} stroke={2} aria-hidden className="shrink-0" />
           ) : (
-            <IconChevronDown size={14} stroke={2} aria-hidden />
+            <IconChevronDown size={14} stroke={2} aria-hidden className="shrink-0" />
           )
         ) : (
           <IconSelector
             size={14}
             stroke={1.75}
-            className="opacity-40"
+            className="shrink-0 opacity-40"
             aria-hidden
           />
         )}

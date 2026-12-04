@@ -1,4 +1,10 @@
-import { IconBuildingCommunity, IconX } from "@tabler/icons-react";
+import {
+  IconBuildingCommunity,
+  IconDots,
+  IconForms,
+  IconX,
+  type Icon,
+} from "@tabler/icons-react";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { FloatingField } from "../components/FloatingField";
@@ -15,11 +21,52 @@ import {
   updateDepartment,
 } from "../lib/departments";
 import { SearchableField, useRegisterGlobalSearch } from "../lib/globalSearch";
+import {
+  colSpanClass,
+  formFieldLabel,
+  formSectionMeta,
+  LayoutsApiError,
+  resolveFieldActive,
+  resolveFieldRequired,
+  resolveLayout,
+  resolveSectionTitle,
+  type LayoutFormDefinition,
+  type ManagedLayout,
+} from "../lib/layouts";
 import { setPanelTransitionDirection } from "../lib/panelTransition";
 
 type Mode = "create" | "edit";
 
 const FORM_ID = "department-form";
+
+const DEFAULT_FORM: LayoutFormDefinition = {
+  sections: [
+    {
+      id: "base",
+      title: null,
+      custom: false,
+      fields: [
+        { id: "key", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+        { id: "name", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+      ],
+    },
+    { id: "misc", title: null, custom: false, fields: [] },
+  ],
+};
+
+const SECTION_ICONS: Record<string, Icon> = {
+  cash: IconBuildingCommunity,
+  dots: IconDots,
+  forms: IconForms,
+};
+
+function sectionIcon(iconKey: string): Icon {
+  return SECTION_ICONS[iconKey] ?? IconForms;
+}
+
+function isDepartmentFieldId(value: string): value is "key" | "name" {
+  return value === "key" || value === "name";
+}
 
 export function DepartmentFormPage() {
   const navigate = useNavigate();
@@ -32,6 +79,7 @@ export function DepartmentFormPage() {
   const [key, setKey] = useState("");
   const [name, setName] = useState("");
   const [uid, setUid] = useState<string | null>(null);
+  const [layout, setLayout] = useState<ManagedLayout | null>(null);
   const [loading, setLoading] = useState(mode === "edit");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,13 +91,16 @@ export function DepartmentFormPage() {
     let cancelled = false;
 
     async function load() {
-      if (mode !== "edit" || !routeKey) {
-        setLoading(false);
-        return;
-      }
-
       setError(null);
       try {
+        const resolved = await resolveLayout("departments");
+        if (cancelled) return;
+        setLayout(resolved);
+
+        if (mode !== "edit" || !routeKey) {
+          return;
+        }
+
         const department = await getDepartment(routeKey);
         if (cancelled) return;
         setOriginalKey(department.key);
@@ -59,7 +110,7 @@ export function DepartmentFormPage() {
       } catch (err) {
         if (!cancelled) {
           setError(
-            err instanceof DepartmentsApiError
+            err instanceof DepartmentsApiError || err instanceof LayoutsApiError
               ? err.message
               : "Formular konnte nicht geladen werden",
           );
@@ -138,6 +189,40 @@ export function DepartmentFormPage() {
 
   const pageTitle =
     mode === "create" ? "Abteilung anlegen" : "Abteilung bearbeiten";
+  const formDefinition = layout?.definition.form ?? DEFAULT_FORM;
+  const metaLayout = {
+    formSections: layout?.formSections ?? [
+      { id: "base", title: "Basis Informationen", icon: "cash" },
+      { id: "misc", title: "Sonstiges", icon: "dots" },
+    ],
+    fields: layout?.fields ?? [
+      {
+        id: "key",
+        label: "Schlüssel",
+        sectionId: "base",
+        requiredListVisible: true,
+        requiredFormVisible: true,
+        required: true,
+        active: true,
+        systemAttributes: true,
+      },
+      {
+        id: "name",
+        label: "Name",
+        sectionId: "base",
+        requiredListVisible: true,
+        requiredFormVisible: true,
+        required: true,
+        active: true,
+        systemAttributes: true,
+      },
+    ],
+  };
+  const fieldValues: Record<"key" | "name", string> = { key, name };
+  const fieldSetters: Record<"key" | "name", (value: string) => void> = {
+    key: setKey,
+    name: setName,
+  };
 
   return (
     <div className="panel-transition">
@@ -197,36 +282,66 @@ export function DepartmentFormPage() {
           className="mt-8 flex w-full flex-col gap-8 px-3"
           onSubmit={onSubmit}
         >
-          <FormSection
-            headingId="department-base-heading"
-            title="Basis Informationen"
-            icon={IconBuildingCommunity}
-          >
-            <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-              <Field
-                id="department-key"
-                label="Schlüssel"
-                value={key}
-                onChange={setKey}
-                required
-                autoComplete="off"
-              />
-              <Field
-                id="department-name"
-                label="Name"
-                value={name}
-                onChange={setName}
-                required
-                autoComplete="off"
-              />
-            </div>
-          </FormSection>
+          {formDefinition.sections.map((section) => {
+            const meta = formSectionMeta(metaLayout, section.id);
+            const title = resolveSectionTitle(section, metaLayout);
+            const IconComponent = sectionIcon(
+              section.custom ? "forms" : (meta?.icon ?? "cash"),
+            );
+            const isMisc = section.id === "misc";
+            const visibleFields = section.fields.filter(
+              (field) => field.visible && isDepartmentFieldId(field.id),
+            );
+            if (visibleFields.length === 0 && !isMisc) return null;
 
-          <MiscFormSection
-            headingId="department-misc-heading"
-            uid={uid}
-            site={currentUser?.primarySite ?? null}
-          />
+            if (isMisc) {
+              return (
+                <MiscFormSection
+                  key={section.id}
+                  headingId={`department-${section.id}-heading`}
+                  uid={uid}
+                  site={currentUser?.primarySite ?? null}
+                  icon={IconComponent}
+                />
+              );
+            }
+
+            return (
+              <FormSection
+                key={section.id}
+                headingId={`department-${section.id}-heading`}
+                title={title}
+                icon={IconComponent}
+              >
+                <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                  {visibleFields.map((field) => {
+                    const fieldId = field.id as "key" | "name";
+                    return (
+                    <div
+                      key={fieldId}
+                      className={[
+                        colSpanClass(field.colSpan),
+                        field.rowBreak ? "col-start-1" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
+                      <Field
+                        id={`department-${fieldId}`}
+                        label={formFieldLabel(metaLayout, fieldId)}
+                        value={fieldValues[fieldId]}
+                        onChange={fieldSetters[fieldId]}
+                        required={resolveFieldRequired(metaLayout, field)}
+                        readOnly={!resolveFieldActive(metaLayout, field)}
+                        autoComplete="off"
+                      />
+                    </div>
+                    );
+                  })}
+                </div>
+              </FormSection>
+            );
+          })}
         </form>
       )}
     </div>
@@ -239,6 +354,7 @@ function Field(props: {
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
+  readOnly?: boolean;
   autoComplete?: string;
 }) {
   return (
@@ -249,6 +365,7 @@ function Field(props: {
         value={props.value}
         onChange={props.onChange}
         required={props.required}
+        readOnly={props.readOnly}
         autoComplete={props.autoComplete}
       />
     </SearchableField>

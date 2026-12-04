@@ -18,6 +18,8 @@ type MiscFormSectionProps = {
   /** When set, shows Mandant as a color token. Omit for sites. */
   site?: Pick<SiteRef, "key" | "name" | "colorCode"> | null;
   icon?: Icon;
+  /** Defaults to collapsed; pass true for previews. */
+  defaultOpen?: boolean;
   /** Extra fields before GUID (e.g. Farbcode on Mandanten). */
   children?: ReactNode;
 };
@@ -121,6 +123,7 @@ export function MiscFormSection(props: MiscFormSectionProps) {
     uid = null,
     site = null,
     icon = IconDots,
+    defaultOpen = false,
     children,
   } = props;
   const canCopy = Boolean(uid && uid.length > 0);
@@ -131,7 +134,7 @@ export function MiscFormSection(props: MiscFormSectionProps) {
       headingId={headingId}
       title="Sonstiges"
       icon={icon}
-      defaultOpen={false}
+      defaultOpen={defaultOpen}
     >
       <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
         {site ? (

@@ -17,7 +17,7 @@ import {
 } from "@tabler/icons-react";
 import { getAccessToken } from "./auth";
 
-export const DOCUMENT_APPS = ["assets"] as const;
+export const DOCUMENT_APPS = ["assets", "orders"] as const;
 
 export type DocumentApp = (typeof DOCUMENT_APPS)[number];
 
@@ -174,15 +174,12 @@ export async function uploadDocuments(
   recordKey: string,
   files: File[],
 ): Promise<ManagedDocument[]> {
-  if (app !== "assets") {
-    throw new DocumentsApiError("App ist nicht dokumententauglich", 400);
-  }
   const body = new FormData();
   for (const file of files) {
     body.append("file", file);
   }
   const response = await authFetch(
-    `/api/documents/assets/${encodeURIComponent(recordKey)}`,
+    `/api/documents/${encodeURIComponent(app)}/${encodeURIComponent(recordKey)}`,
     {
       method: "POST",
       body,
@@ -199,11 +196,8 @@ export async function deleteDocument(
   recordKey: string,
   name: string,
 ): Promise<void> {
-  if (app !== "assets") {
-    throw new DocumentsApiError("App ist nicht dokumententauglich", 400);
-  }
   const response = await authFetch(
-    `/api/documents/assets/${encodeURIComponent(recordKey)}/${encodeURIComponent(name)}`,
+    `/api/documents/${encodeURIComponent(app)}/${encodeURIComponent(recordKey)}/${encodeURIComponent(name)}`,
     {
       method: "DELETE",
     },
@@ -218,11 +212,8 @@ export async function fetchDocumentBlob(
   recordKey: string,
   name: string,
 ): Promise<Blob> {
-  if (app !== "assets") {
-    throw new DocumentsApiError("App ist nicht dokumententauglich", 400);
-  }
   const response = await authFetch(
-    `/api/documents/assets/${encodeURIComponent(recordKey)}/${encodeURIComponent(name)}`,
+    `/api/documents/${encodeURIComponent(app)}/${encodeURIComponent(recordKey)}/${encodeURIComponent(name)}`,
   );
   if (!response.ok) {
     throw await readError(response);

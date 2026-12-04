@@ -14,6 +14,7 @@ import {
   type MouseEvent,
 } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { TruncatedCell } from "../components/TruncatedCell";
 import { AppTitle } from "../components/layout/AppTitle";
 import { OptionsActions } from "../components/layout/OptionsActions";
 import {
@@ -22,6 +23,13 @@ import {
   useGlobalSearchQuery,
   useRegisterGlobalSearch,
 } from "../lib/globalSearch";
+import {
+  columnLabel,
+  LayoutsApiError,
+  resolveLayout,
+  type LayoutSortDefinition,
+  type ManagedLayout,
+} from "../lib/layouts";
 import { setPanelTransitionDirection } from "../lib/panelTransition";
 import {
   EmployeesApiError,
@@ -64,39 +72,98 @@ function compareEmployees(
   }
 }
 
+function compareBySort(
+  a: ManagedEmployee,
+  b: ManagedEmployee,
+  sort: LayoutSortDefinition[],
+): number {
+  for (const entry of sort) {
+    if (!isEmployeeColumnId(entry.columnId)) continue;
+    const result = compareEmployees(a, b, entry.columnId);
+    if (result !== 0) {
+      return entry.direction === "asc" ? result : -result;
+    }
+  }
+  return 0;
+}
+
 function matchesFilters(
   employee: ManagedEmployee,
   filters: ColumnFilters,
+  visibleColumns: SortColumn[],
 ): boolean {
-  return (
-    textIncludes(employee.key, filters.key) &&
-    textIncludes(fullName(employee), filters.name)
-  );
+  for (const column of visibleColumns) {
+    if (!textIncludes(employeeCellText(employee, column), filters[column])) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function searchableEmployeeText(employee: ManagedEmployee): string[] {
   return [employee.key, fullName(employee)];
 }
 
+function isEmployeeColumnId(value: string): value is SortColumn {
+  return value === "key" || value === "name";
+}
+
+function employeeCellText(
+  employee: ManagedEmployee,
+  column: SortColumn,
+): string {
+  return column === "key" ? employee.key : fullName(employee);
+}
+
+const FALLBACK_FIELDS: ManagedLayout["fields"] = [
+  {
+    id: "key",
+    label: "Schlüssel",
+    sectionId: "base",
+    requiredListVisible: true,
+    requiredFormVisible: true,
+    required: true,
+    active: true,
+    systemAttributes: true,
+  },
+  {
+    id: "name",
+    label: "Name",
+    sectionId: "base",
+    requiredListVisible: true,
+    requiredFormVisible: false,
+    required: false,
+    active: false,
+    systemAttributes: false,
+  },
+];
+
 export function EmployeesPage() {
   const navigate = useNavigate();
   useRegisterGlobalSearch("lp");
   const searchQuery = useGlobalSearchQuery();
   const [employees, setEmployees] = useState<ManagedEmployee[]>([]);
+  const [layout, setLayout] = useState<ManagedLayout | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [selectionAnchorIndex, setSelectionAnchorIndex] = useState(0);
-  const [sortColumn, setSortColumn] = useState<SortColumn>("key");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+  const [sessionSort, setSessionSort] = useState<LayoutSortDefinition[] | null>(
+    null,
+  );
   const [filters, setFilters] = useState<ColumnFilters>(EMPTY_FILTERS);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const next = await listEmployees();
+      const [next, nextLayout] = await Promise.all([
+        listEmployees(),
+        resolveLayout("employees"),
+      ]);
       setEmployees(next);
+      setLayout(nextLayout);
+      setSessionSort(null);
       setSelectedKeys((prev) => {
         const valid = new Set(next.map((item) => item.key));
         const kept = new Set<string>();
@@ -107,7 +174,7 @@ export function EmployeesPage() {
       });
     } catch (err) {
       setError(
-        err instanceof EmployeesApiError
+        err instanceof EmployeesApiError || err instanceof LayoutsApiError
           ? err.message
           : "Mitarbeiter konnten nicht geladen werden",
       );
@@ -120,18 +187,33 @@ export function EmployeesPage() {
     void load();
   }, [load]);
 
+  const visibleColumns = useMemo(() => {
+    if (!layout) return ["key", "name"] as SortColumn[];
+    return layout.definition.list.columns
+      .filter((column) => column.visible && isEmployeeColumnId(column.id))
+      .map((column) => column.id as SortColumn);
+  }, [layout]);
+
+  const activeSort = useMemo(() => {
+    if (sessionSort && sessionSort.length > 0) return sessionSort;
+    if (layout?.definition.list.sort.length) return layout.definition.list.sort;
+    return [{ columnId: "key", direction: "asc" as const }];
+  }, [layout, sessionSort]);
+
+  const primarySort = activeSort[0] ?? {
+    columnId: "key",
+    direction: "asc" as const,
+  };
+
   const visibleEmployees = useMemo(() => {
     const filtered = employees.filter(
       (item) =>
-        matchesFilters(item, filters) &&
+        matchesFilters(item, filters, visibleColumns) &&
         matchesAnyField(searchQuery, searchableEmployeeText(item)),
     );
-    filtered.sort((a, b) => {
-      const result = compareEmployees(a, b, sortColumn);
-      return sortDirection === "asc" ? result : -result;
-    });
+    filtered.sort((a, b) => compareBySort(a, b, activeSort));
     return filtered;
-  }, [employees, filters, searchQuery, sortColumn, sortDirection]);
+  }, [activeSort, employees, filters, searchQuery, visibleColumns]);
 
   useEffect(() => {
     const visible = new Set(visibleEmployees.map((item) => item.key));
@@ -151,12 +233,18 @@ export function EmployeesPage() {
   }
 
   function toggleSort(column: SortColumn) {
-    if (sortColumn === column) {
-      setSortDirection((dir) => (dir === "asc" ? "desc" : "asc"));
-      return;
-    }
-    setSortColumn(column);
-    setSortDirection("asc");
+    setSessionSort((prev) => {
+      const current = prev?.[0] ?? activeSort[0];
+      if (current?.columnId === column) {
+        return [
+          {
+            columnId: column,
+            direction: current.direction === "asc" ? "desc" : "asc",
+          },
+        ];
+      }
+      return [{ columnId: column, direction: "asc" }];
+    });
   }
 
   function selectRow(event: MouseEvent, index: number, key: string) {
@@ -241,6 +329,8 @@ export function EmployeesPage() {
       : searchQuery.trim()
         ? "Keine Treffer für die aktuelle Suche."
         : "Keine Treffer für die aktuellen Filter.";
+  const headerColumns: SortColumn[] =
+    visibleColumns.length > 0 ? visibleColumns : ["key"];
 
   return (
     <div className="panel-transition">
@@ -324,49 +414,40 @@ export function EmployeesPage() {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+        <table className="table-fixed w-full min-w-[640px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-outline-variant text-xs font-medium tracking-wide text-on-surface-variant uppercase">
-              <SortableHeader
-                label="Schlüssel"
-                column="key"
-                activeColumn={sortColumn}
-                direction={sortDirection}
-                onSort={toggleSort}
-              />
-              <SortableHeader
-                label="Name"
-                column="name"
-                activeColumn={sortColumn}
-                direction={sortDirection}
-                onSort={toggleSort}
-              />
+              {headerColumns.map((column) => (
+                <SortableHeader
+                  key={column}
+                  label={columnLabel(layout ?? { fields: FALLBACK_FIELDS }, column)}
+                  column={column}
+                  activeColumn={primarySort.columnId as SortColumn}
+                  direction={primarySort.direction}
+                  onSort={toggleSort}
+                />
+              ))}
             </tr>
             <tr
               className="border-b border-outline-variant bg-surface-container-low"
               onClick={(event) => event.stopPropagation()}
             >
-              <th className="px-3 py-2 font-normal">
-                <ColumnFilterInput
-                  label="Schlüssel filtern"
-                  value={filters.key}
-                  onChange={(value) => setFilter("key", value)}
-                />
-              </th>
-              <th className="px-3 py-2 font-normal">
-                <ColumnFilterInput
-                  label="Name filtern"
-                  value={filters.name}
-                  onChange={(value) => setFilter("name", value)}
-                />
-              </th>
+              {headerColumns.map((column) => (
+                <th key={column} className="px-3 py-2 font-normal">
+                  <ColumnFilterInput
+                    label={`${columnLabel(layout ?? { fields: FALLBACK_FIELDS }, column)} filtern`}
+                    value={filters[column]}
+                    onChange={(value) => setFilter(column, value)}
+                  />
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
                 <td
-                  colSpan={2}
+                  colSpan={headerColumns.length}
                   className="px-3 py-8 text-on-surface-variant"
                 >
                   Laden…
@@ -375,7 +456,7 @@ export function EmployeesPage() {
             ) : visibleEmployees.length === 0 ? (
               <tr>
                 <td
-                  colSpan={2}
+                  colSpan={headerColumns.length}
                   className="px-3 py-8 text-on-surface-variant"
                 >
                   {emptyMessage}
@@ -397,8 +478,19 @@ export function EmployeesPage() {
                     ].join(" ")}
                     aria-selected={isSelected}
                   >
-                    <td className="px-3 py-3 font-semibold">{item.key}</td>
-                    <td className="px-3 py-3">{fullName(item)}</td>
+                    {headerColumns.map((column) => (
+                      <td
+                        key={column}
+                        className={[
+                          "px-3 py-3",
+                          column === "key" ? "font-semibold" : "",
+                        ].join(" ")}
+                      >
+                        <TruncatedCell tooltip={employeeCellText(item, column)}>
+                          {employeeCellText(item, column)}
+                        </TruncatedCell>
+                      </td>
+                    ))}
                   </tr>
                 );
               })
@@ -432,7 +524,7 @@ function SortableHeader(props: {
   label: string;
   column: SortColumn;
   activeColumn: SortColumn;
-  direction: SortDirection;
+  direction: LayoutSortDefinition["direction"];
   onSort: (column: SortColumn) => void;
 }) {
   const isActive = props.activeColumn === props.column;
@@ -448,24 +540,26 @@ function SortableHeader(props: {
         type="button"
         onClick={() => props.onSort(props.column)}
         className={[
-          "inline-flex items-center gap-1 uppercase transition-colors",
+          "inline-flex w-full min-w-0 items-center gap-1 uppercase transition-colors",
           isActive
             ? "text-on-surface"
             : "text-on-surface-variant hover:text-on-surface",
         ].join(" ")}
       >
-        <span>{props.label}</span>
+        <TruncatedCell tooltip={props.label} className="min-w-0 flex-1">
+          {props.label}
+        </TruncatedCell>
         {isActive ? (
           props.direction === "asc" ? (
-            <IconChevronUp size={14} stroke={2} aria-hidden />
+            <IconChevronUp size={14} stroke={2} aria-hidden className="shrink-0" />
           ) : (
-            <IconChevronDown size={14} stroke={2} aria-hidden />
+            <IconChevronDown size={14} stroke={2} aria-hidden className="shrink-0" />
           )
         ) : (
           <IconSelector
             size={14}
             stroke={1.75}
-            className="opacity-40"
+            className="shrink-0 opacity-40"
             aria-hidden
           />
         )}

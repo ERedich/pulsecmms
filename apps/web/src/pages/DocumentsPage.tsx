@@ -1,6 +1,7 @@
 import {
   IconChevronDown,
   IconChevronUp,
+  IconFileDescription,
   IconSelector,
   IconTrash,
   IconUpload,
@@ -17,6 +18,7 @@ import {
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { DocumentFileGlyph } from "../components/DocumentFileGlyph";
 import { DocumentImageLightbox } from "../components/DocumentImageLightbox";
+import { TruncatedCell } from "../components/TruncatedCell";
 import { AppTitle } from "../components/layout/AppTitle";
 import { OptionsActions } from "../components/layout/OptionsActions";
 import {
@@ -28,8 +30,8 @@ import {
   formatDocumentSize,
   listDocuments,
   openDocument,
-  parseDocumentRowId,
   uploadDocuments,
+  type DocumentApp,
   type ManagedDocument,
 } from "../lib/documents";
 import {
@@ -38,6 +40,7 @@ import {
   useGlobalSearchQuery,
   useRegisterGlobalSearch,
 } from "../lib/globalSearch";
+import { getOrder, OrdersApiError } from "../lib/orders";
 import { setPanelTransitionDirection } from "../lib/panelTransition";
 
 type SortColumn = "name" | "kind" | "size" | "modifiedAt" | "recordKey";
@@ -64,8 +67,15 @@ type DocumentsLocationState = {
   returnState?: unknown;
 };
 
+type DocumentListItem = ManagedDocument & {
+  source: "record" | "asset";
+  sourceLabel: string;
+  readOnly: boolean;
+};
+
 function resolveReturn(
   state: unknown,
+  app: DocumentApp | null,
   recordKey: string | undefined,
 ): { path: string | null; state: unknown } {
   if (state && typeof state === "object") {
@@ -76,7 +86,10 @@ function resolveReturn(
   }
   if (recordKey) {
     return {
-      path: `/assets/${encodeURIComponent(recordKey)}/edit`,
+      path:
+        app === "orders"
+          ? `/orders/${encodeURIComponent(recordKey)}/edit`
+          : `/assets/${encodeURIComponent(recordKey)}/edit`,
       state: undefined,
     };
   }
@@ -84,8 +97,8 @@ function resolveReturn(
 }
 
 function compareDocuments(
-  a: ManagedDocument,
-  b: ManagedDocument,
+  a: DocumentListItem,
+  b: DocumentListItem,
   column: SortColumn,
 ): number {
   switch (column) {
@@ -103,7 +116,7 @@ function compareDocuments(
 }
 
 function matchesFilters(
-  doc: ManagedDocument,
+  doc: DocumentListItem,
   filters: ColumnFilters,
 ): boolean {
   return (
@@ -115,13 +128,14 @@ function matchesFilters(
   );
 }
 
-function searchableDocumentText(doc: ManagedDocument): string[] {
+function searchableDocumentText(doc: DocumentListItem): string[] {
   return [
     doc.name,
     documentKind(doc.name),
     formatDocumentSize(doc.size),
     formatDocumentDate(doc.modifiedAt),
     doc.recordKey,
+    doc.sourceLabel,
   ];
 }
 
@@ -129,11 +143,16 @@ export function DocumentsPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { key: recordKey } = useParams<{ key?: string }>();
-  const scoped = Boolean(recordKey);
+  const scopedApp = useMemo<DocumentApp | null>(() => {
+    if (location.pathname.startsWith("/documents/orders/")) return "orders";
+    if (location.pathname.startsWith("/documents/assets/")) return "assets";
+    return null;
+  }, [location.pathname]);
+  const scoped = Boolean(recordKey && scopedApp);
   useRegisterGlobalSearch("lp");
   const searchQuery = useGlobalSearchQuery();
 
-  const [documents, setDocuments] = useState<ManagedDocument[]>([]);
+  const [documents, setDocuments] = useState<DocumentListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -148,16 +167,55 @@ export function DocumentsPage() {
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const returnTarget = resolveReturn(location.state, recordKey);
+  const returnTarget = resolveReturn(location.state, scopedApp, recordKey);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const next = await listDocuments({
-        app: "assets",
-        recordKey: recordKey || undefined,
-      });
+      let next: DocumentListItem[] = [];
+      if (!recordKey || !scopedApp) {
+        next = (await listDocuments({ app: "assets" })).map((doc) => ({
+          ...doc,
+          source: "record",
+          sourceLabel: "Dokument",
+          readOnly: false,
+        }));
+      } else if (scopedApp === "assets") {
+        next = (
+          await listDocuments({
+            app: "assets",
+            recordKey,
+          })
+        ).map((doc) => ({
+          ...doc,
+          source: "record",
+          sourceLabel: "Dokument",
+          readOnly: false,
+        }));
+      } else {
+        const [orderDocuments, order] = await Promise.all([
+          listDocuments({ app: "orders", recordKey }),
+          getOrder(recordKey),
+        ]);
+        const assetDocuments = order.assetKey
+          ? await listDocuments({ app: "assets", recordKey: order.assetKey })
+          : [];
+        next = [
+          ...orderDocuments.map((doc) => ({
+            ...doc,
+            source: "record" as const,
+            sourceLabel: "Auftrag",
+            readOnly: false,
+          })),
+          ...assetDocuments.map((doc) => ({
+            ...doc,
+            source: "asset" as const,
+            sourceLabel: "Asset",
+            readOnly: true,
+          })),
+        ];
+      }
       setDocuments(next);
       setSelectedIds((prev) => {
         const valid = new Set(next.map((item) => documentRowId(item)));
@@ -169,14 +227,14 @@ export function DocumentsPage() {
       });
     } catch (err) {
       setError(
-        err instanceof DocumentsApiError
+        err instanceof DocumentsApiError || err instanceof OrdersApiError
           ? err.message
           : "Dokumente konnten nicht geladen werden",
       );
     } finally {
       setLoading(false);
     }
-  }, [recordKey]);
+  }, [recordKey, scopedApp]);
 
   useEffect(() => {
     void load();
@@ -299,8 +357,10 @@ export function DocumentsPage() {
   }, []);
 
   const deleteSelected = useCallback(async () => {
-    if (selectedIds.size === 0) return;
-    const count = selectedIds.size;
+    const selectedDocs = documents.filter((doc) => selectedIds.has(documentRowId(doc)));
+    const deletableDocs = selectedDocs.filter((doc) => !doc.readOnly);
+    if (deletableDocs.length === 0) return;
+    const count = deletableDocs.length;
     const confirmed = window.confirm(
       count === 1
         ? "Dieses Dokument wirklich löschen?"
@@ -310,10 +370,8 @@ export function DocumentsPage() {
 
     setError(null);
     try {
-      for (const id of selectedIds) {
-        const parsed = parseDocumentRowId(id);
-        if (!parsed) continue;
-        await deleteDocument(parsed.app, parsed.recordKey, parsed.name);
+      for (const doc of deletableDocs) {
+        await deleteDocument(doc.app, doc.recordKey, doc.name);
       }
       await load();
     } catch (err) {
@@ -324,7 +382,7 @@ export function DocumentsPage() {
       );
       await load();
     }
-  }, [load, selectedIds]);
+  }, [documents, load, selectedIds]);
 
   const onUploadClick = useCallback(() => {
     fileInputRef.current?.click();
@@ -332,11 +390,11 @@ export function DocumentsPage() {
 
   const onFilesChosen = useCallback(
     async (fileList: FileList | null) => {
-      if (!recordKey || !fileList || fileList.length === 0) return;
+      if (!recordKey || !scopedApp || !fileList || fileList.length === 0) return;
       setUploading(true);
       setError(null);
       try {
-        await uploadDocuments("assets", recordKey, Array.from(fileList));
+        await uploadDocuments(scopedApp, recordKey, Array.from(fileList));
         await load();
       } catch (err) {
         setError(
@@ -351,7 +409,7 @@ export function DocumentsPage() {
         }
       }
     },
-    [load, recordKey],
+    [load, recordKey, scopedApp],
   );
 
   const closeScoped = useCallback(() => {
@@ -366,8 +424,15 @@ export function DocumentsPage() {
     });
   }, [navigate, returnTarget.path, returnTarget.state]);
 
+  const selectedDocuments = useMemo(
+    () => documents.filter((doc) => selectedIds.has(documentRowId(doc))),
+    [documents, selectedIds],
+  );
+  const deletableSelectionCount = selectedDocuments.filter(
+    (doc) => !doc.readOnly,
+  ).length;
   const selectionCount = selectedIds.size;
-  const canDelete = selectionCount > 0 && !uploading;
+  const canDelete = deletableSelectionCount > 0 && !uploading;
 
   const emptyMessage =
     documents.length === 0
@@ -448,7 +513,7 @@ export function DocumentsPage() {
                 >
                   <span className="min-w-0 overflow-hidden">
                     <span className="ml-0.5 inline-flex min-w-4 items-center justify-center rounded bg-surface-container-high px-1 text-[10px] leading-4 font-semibold text-on-surface-variant">
-                      {selectionCount > 0 ? selectionCount : "\u00a0"}
+                      {deletableSelectionCount > 0 ? deletableSelectionCount : "\u00a0"}
                     </span>
                   </span>
                 </span>
@@ -471,7 +536,7 @@ export function DocumentsPage() {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[800px] border-collapse text-left text-sm">
+        <table className="table-fixed w-full min-w-[800px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-outline-variant text-xs font-medium tracking-wide text-on-surface-variant uppercase">
               <SortableHeader
@@ -572,6 +637,7 @@ export function DocumentsPage() {
                     onDoubleClick={() => void openDocumentEntry(item)}
                     className={[
                       "cursor-pointer border-b border-outline-variant/70 text-on-surface",
+                      item.source === "asset" ? "bg-primary/5" : "",
                       isSelected
                         ? "bg-surface-container"
                         : "hover:bg-surface-container-low",
@@ -579,23 +645,54 @@ export function DocumentsPage() {
                     aria-selected={isSelected}
                   >
                     <td className="px-3 py-3 font-semibold">
-                      <span className="inline-flex min-w-0 items-center gap-2">
-                        <DocumentFileGlyph
-                          app={item.app}
-                          recordKey={item.recordKey}
-                          name={item.name}
-                        />
-                        <span className="truncate">{item.name}</span>
-                      </span>
+                      <TruncatedCell tooltip={item.name}>
+                        <span className="inline-flex min-w-0 items-center gap-2">
+                          <DocumentFileGlyph
+                            app={item.app}
+                            recordKey={item.recordKey}
+                            name={item.name}
+                          />
+                          <span className="truncate">{item.name}</span>
+                          {item.source === "asset" ? (
+                            <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-primary">
+                              Asset
+                            </span>
+                          ) : null}
+                        </span>
+                      </TruncatedCell>
                     </td>
-                    <td className="px-3 py-3">{documentKind(item.name)}</td>
                     <td className="px-3 py-3">
-                      {formatDocumentSize(item.size)}
+                      <TruncatedCell tooltip={documentKind(item.name)}>
+                        {documentKind(item.name)}
+                      </TruncatedCell>
                     </td>
                     <td className="px-3 py-3">
-                      {formatDocumentDate(item.modifiedAt)}
+                      <TruncatedCell tooltip={formatDocumentSize(item.size)}>
+                        {formatDocumentSize(item.size)}
+                      </TruncatedCell>
                     </td>
-                    <td className="px-3 py-3">{item.recordKey}</td>
+                    <td className="px-3 py-3">
+                      <TruncatedCell tooltip={formatDocumentDate(item.modifiedAt)}>
+                        {formatDocumentDate(item.modifiedAt)}
+                      </TruncatedCell>
+                    </td>
+                    <td className="px-3 py-3">
+                      <TruncatedCell
+                        tooltip={`${item.recordKey} · ${item.sourceLabel}`}
+                      >
+                        <span className="inline-flex min-w-0 items-center gap-1.5">
+                          {item.source === "asset" ? (
+                            <IconFileDescription
+                              size={14}
+                              stroke={1.75}
+                              aria-hidden
+                              className="shrink-0 text-primary"
+                            />
+                          ) : null}
+                          <span className="truncate">{item.recordKey}</span>
+                        </span>
+                      </TruncatedCell>
+                    </td>
                   </tr>
                 );
               })
@@ -634,7 +731,7 @@ function SortableHeader(props: {
         type="button"
         onClick={() => props.onSort(props.column)}
         className={[
-          "inline-flex items-center gap-1 uppercase",
+          "inline-flex w-full min-w-0 items-center gap-1 uppercase",
           active ? "text-on-surface" : "text-on-surface-variant",
         ].join(" ")}
         aria-sort={
@@ -645,11 +742,13 @@ function SortableHeader(props: {
             : "none"
         }
       >
-        {props.label}
+        <TruncatedCell tooltip={props.label} className="min-w-0 flex-1">
+          {props.label}
+        </TruncatedCell>
         <Icon
           size={14}
           stroke={1.75}
-          className={active ? "opacity-100" : "opacity-40"}
+          className={["shrink-0", active ? "opacity-100" : "opacity-40"].join(" ")}
           aria-hidden
         />
       </button>

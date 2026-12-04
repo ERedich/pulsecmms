@@ -15,6 +15,7 @@ import {
   type MouseEvent,
 } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { TruncatedCell } from "../components/TruncatedCell";
 import { AppTitle } from "../components/layout/AppTitle";
 import { OptionsActions } from "../components/layout/OptionsActions";
 import {
@@ -34,10 +35,18 @@ import {
   useGlobalSearchQuery,
   useRegisterGlobalSearch,
 } from "../lib/globalSearch";
+import {
+  columnLabel,
+  LayoutsApiError,
+  resolveLayout,
+  type LayoutSortDefinition,
+  type ManagedLayout,
+} from "../lib/layouts";
 import { setPanelTransitionDirection } from "../lib/panelTransition";
 import { tokenTone } from "../lib/tokenTone";
 
 type SortColumn =
+  | "thumbnail"
   | "key"
   | "type"
   | "parentKey"
@@ -45,9 +54,8 @@ type SortColumn =
   | "serialNumber"
   | "manufacturer"
   | "documents";
-type SortDirection = "asc" | "desc";
-
 type ColumnFilters = {
+  thumbnail: string;
   key: string;
   type: string;
   parentKey: string;
@@ -58,6 +66,7 @@ type ColumnFilters = {
 };
 
 const EMPTY_FILTERS: ColumnFilters = {
+  thumbnail: "",
   key: "",
   type: "",
   parentKey: "",
@@ -82,6 +91,8 @@ function compareAssets(
   documentCounts: Record<string, number>,
 ): number {
   switch (column) {
+    case "thumbnail":
+      return Number(Boolean(a.thumbnailUrl)) - Number(Boolean(b.thumbnailUrl));
     case "key":
       return a.key.localeCompare(b.key, "de");
     case "type":
@@ -108,23 +119,39 @@ function compareAssets(
   }
 }
 
+function compareBySort(
+  a: ManagedAsset,
+  b: ManagedAsset,
+  sort: LayoutSortDefinition[],
+  documentCounts: Record<string, number>,
+): number {
+  for (const entry of sort) {
+    if (!isAssetColumnId(entry.columnId)) continue;
+    const result = compareAssets(a, b, entry.columnId, documentCounts);
+    if (result !== 0) {
+      return entry.direction === "asc" ? result : -result;
+    }
+  }
+  return 0;
+}
+
 function matchesFilters(
   asset: ManagedAsset,
   filters: ColumnFilters,
   documentCounts: Record<string, number>,
+  visibleColumns: SortColumn[],
 ): boolean {
-  return (
-    textIncludes(asset.key, filters.key) &&
-    textIncludes(assetTypeLabel(asset.type), filters.type) &&
-    textIncludes(displayOptional(asset.parentKey), filters.parentKey) &&
-    textIncludes(asset.costCenterKey, filters.costCenterKey) &&
-    textIncludes(displayOptional(asset.serialNumber), filters.serialNumber) &&
-    textIncludes(displayOptional(asset.manufacturer), filters.manufacturer) &&
-    textIncludes(
-      documentCountLabel(documentCounts[asset.key] ?? 0),
-      filters.documents,
-    )
-  );
+  for (const column of visibleColumns) {
+    if (
+      !textIncludes(
+        assetCellText(asset, column, documentCounts[asset.key] ?? 0),
+        filters[column],
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function searchableAssetText(
@@ -143,17 +170,68 @@ function searchableAssetText(
   ];
 }
 
+function isAssetColumnId(value: string): value is SortColumn {
+  return (
+    value === "thumbnail" ||
+    value === "key" ||
+    value === "type" ||
+    value === "parentKey" ||
+    value === "costCenterKey" ||
+    value === "serialNumber" ||
+    value === "manufacturer" ||
+    value === "documents"
+  );
+}
+
+function assetCellText(
+  asset: ManagedAsset,
+  column: SortColumn,
+  documentCount: number,
+): string {
+  switch (column) {
+    case "thumbnail":
+      return asset.thumbnailUrl ? "Bild" : "—";
+    case "key":
+      return asset.key;
+    case "type":
+      return assetTypeLabel(asset.type);
+    case "parentKey":
+      return displayOptional(asset.parentKey);
+    case "costCenterKey":
+      return asset.costCenterKey;
+    case "serialNumber":
+      return displayOptional(asset.serialNumber);
+    case "manufacturer":
+      return displayOptional(asset.manufacturer);
+    case "documents":
+      return documentCountLabel(documentCount);
+  }
+}
+
+const FALLBACK_FIELDS: ManagedLayout["fields"] = [
+  { id: "thumbnail", label: "Bild", sectionId: "base", requiredListVisible: true, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+  { id: "key", label: "Schlüssel", sectionId: "base", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+  { id: "type", label: "Typ", sectionId: "base", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+  { id: "parentKey", label: "Typ", sectionId: "references", requiredListVisible: true, requiredFormVisible: true, required: false, active: true, systemAttributes: false },
+  { id: "costCenterKey", label: "Kostenstelle", sectionId: "references", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+  { id: "serialNumber", label: "Seriennummer", sectionId: "base", requiredListVisible: true, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+  { id: "manufacturer", label: "Hersteller", sectionId: "base", requiredListVisible: true, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+  { id: "documents", label: "Dokumente", sectionId: "misc", requiredListVisible: true, requiredFormVisible: false, required: false, active: false, systemAttributes: false },
+];
+
 export function AssetsPage() {
   const navigate = useNavigate();
   useRegisterGlobalSearch("lp");
   const searchQuery = useGlobalSearchQuery();
   const [assets, setAssets] = useState<ManagedAsset[]>([]);
+  const [layout, setLayout] = useState<ManagedLayout | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [selectionAnchorIndex, setSelectionAnchorIndex] = useState(0);
-  const [sortColumn, setSortColumn] = useState<SortColumn>("key");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+  const [sessionSort, setSessionSort] = useState<LayoutSortDefinition[] | null>(
+    null,
+  );
   const [filters, setFilters] = useState<ColumnFilters>(EMPTY_FILTERS);
   const [documentCounts, setDocumentCounts] = useState<Record<string, number>>(
     {},
@@ -163,8 +241,13 @@ export function AssetsPage() {
     setLoading(true);
     setError(null);
     try {
-      const next = await listAssets();
+      const [next, nextLayout] = await Promise.all([
+        listAssets(),
+        resolveLayout("assets"),
+      ]);
       setAssets(next);
+      setLayout(nextLayout);
+      setSessionSort(null);
       setSelectedKeys((prev) => {
         const valid = new Set(next.map((item) => item.key));
         const kept = new Set<string>();
@@ -178,7 +261,7 @@ export function AssetsPage() {
         .catch(() => setDocumentCounts({}));
     } catch (err) {
       setError(
-        err instanceof AssetsApiError
+        err instanceof AssetsApiError || err instanceof LayoutsApiError
           ? err.message
           : "Assets konnten nicht geladen werden",
       );
@@ -191,18 +274,44 @@ export function AssetsPage() {
     void load();
   }, [load]);
 
+  const visibleColumns = useMemo(() => {
+    if (!layout) {
+      return [
+        "thumbnail",
+        "key",
+        "type",
+        "parentKey",
+        "costCenterKey",
+        "serialNumber",
+        "manufacturer",
+        "documents",
+      ] as SortColumn[];
+    }
+    return layout.definition.list.columns
+      .filter((column) => column.visible && isAssetColumnId(column.id))
+      .map((column) => column.id as SortColumn);
+  }, [layout]);
+
+  const activeSort = useMemo(() => {
+    if (sessionSort && sessionSort.length > 0) return sessionSort;
+    if (layout?.definition.list.sort.length) return layout.definition.list.sort;
+    return [{ columnId: "key", direction: "asc" as const }];
+  }, [layout, sessionSort]);
+
+  const primarySort = activeSort[0] ?? {
+    columnId: "key",
+    direction: "asc" as const,
+  };
+
   const visibleAssets = useMemo(() => {
     const filtered = assets.filter(
       (item) =>
-        matchesFilters(item, filters, documentCounts) &&
+        matchesFilters(item, filters, documentCounts, visibleColumns) &&
         matchesAnyField(searchQuery, searchableAssetText(item, documentCounts)),
     );
-    filtered.sort((a, b) => {
-      const result = compareAssets(a, b, sortColumn, documentCounts);
-      return sortDirection === "asc" ? result : -result;
-    });
+    filtered.sort((a, b) => compareBySort(a, b, activeSort, documentCounts));
     return filtered;
-  }, [assets, documentCounts, filters, searchQuery, sortColumn, sortDirection]);
+  }, [activeSort, assets, documentCounts, filters, searchQuery, visibleColumns]);
 
   useEffect(() => {
     const visible = new Set(visibleAssets.map((item) => item.key));
@@ -222,12 +331,18 @@ export function AssetsPage() {
   }
 
   function toggleSort(column: SortColumn) {
-    if (sortColumn === column) {
-      setSortDirection((dir) => (dir === "asc" ? "desc" : "asc"));
-      return;
-    }
-    setSortColumn(column);
-    setSortDirection("asc");
+    setSessionSort((prev) => {
+      const current = prev?.[0] ?? activeSort[0];
+      if (current?.columnId === column) {
+        return [
+          {
+            columnId: column,
+            direction: current.direction === "asc" ? "desc" : "asc",
+          },
+        ];
+      }
+      return [{ columnId: column, direction: "asc" }];
+    });
   }
 
   function selectRow(event: MouseEvent, index: number, key: string) {
@@ -310,6 +425,19 @@ export function AssetsPage() {
       : searchQuery.trim()
         ? "Keine Treffer für die aktuelle Suche."
         : "Keine Treffer für die aktuellen Filter.";
+  const columns: SortColumn[] =
+    visibleColumns.length > 0
+      ? visibleColumns
+      : [
+          "thumbnail",
+          "key",
+          "type",
+          "parentKey",
+          "costCenterKey",
+          "serialNumber",
+          "manufacturer",
+          "documents",
+        ];
 
   return (
     <div className="panel-transition">
@@ -391,126 +519,45 @@ export function AssetsPage() {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1040px] border-collapse text-left text-sm">
+        <table className="table-fixed w-full min-w-[1040px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-outline-variant text-xs font-medium tracking-wide text-on-surface-variant uppercase">
-              <th className="w-14 px-3 py-3 font-medium">Bild</th>
-              <SortableHeader
-                label="Schlüssel"
-                column="key"
-                activeColumn={sortColumn}
-                direction={sortDirection}
-                onSort={toggleSort}
-              />
-              <SortableHeader
-                label="Typ"
-                column="type"
-                activeColumn={sortColumn}
-                direction={sortDirection}
-                onSort={toggleSort}
-              />
-              <SortableHeader
-                label="Typ"
-                column="parentKey"
-                activeColumn={sortColumn}
-                direction={sortDirection}
-                onSort={toggleSort}
-              />
-              <SortableHeader
-                label="Kostenstelle"
-                column="costCenterKey"
-                activeColumn={sortColumn}
-                direction={sortDirection}
-                onSort={toggleSort}
-              />
-              <SortableHeader
-                label="Seriennummer"
-                column="serialNumber"
-                activeColumn={sortColumn}
-                direction={sortDirection}
-                onSort={toggleSort}
-              />
-              <SortableHeader
-                label="Hersteller"
-                column="manufacturer"
-                activeColumn={sortColumn}
-                direction={sortDirection}
-                onSort={toggleSort}
-              />
-              <SortableHeader
-                label="Dokumente"
-                column="documents"
-                activeColumn={sortColumn}
-                direction={sortDirection}
-                onSort={toggleSort}
-              />
+              {columns.map((column) => (
+                <SortableHeader
+                  key={column}
+                  label={columnLabel(layout ?? { fields: FALLBACK_FIELDS }, column)}
+                  column={column}
+                  activeColumn={primarySort.columnId as SortColumn}
+                  direction={primarySort.direction}
+                  onSort={toggleSort}
+                />
+              ))}
             </tr>
             <tr
               className="border-b border-outline-variant bg-surface-container-low"
               onClick={(event) => event.stopPropagation()}
             >
-              <th className="px-3 py-2 font-normal" aria-hidden />
-              <th className="px-3 py-2 font-normal">
-                <ColumnFilterInput
-                  label="Schlüssel filtern"
-                  value={filters.key}
-                  onChange={(value) => setFilter("key", value)}
-                />
-              </th>
-              <th className="px-3 py-2 font-normal">
-                <ColumnFilterInput
-                  label="Typ filtern"
-                  value={filters.type}
-                  onChange={(value) => setFilter("type", value)}
-                />
-              </th>
-              <th className="px-3 py-2 font-normal">
-                <ColumnFilterInput
-                  label="Typ filtern"
-                  value={filters.parentKey}
-                  onChange={(value) => setFilter("parentKey", value)}
-                />
-              </th>
-              <th className="px-3 py-2 font-normal">
-                <ColumnFilterInput
-                  label="Kostenstelle filtern"
-                  value={filters.costCenterKey}
-                  onChange={(value) => setFilter("costCenterKey", value)}
-                />
-              </th>
-              <th className="px-3 py-2 font-normal">
-                <ColumnFilterInput
-                  label="Seriennummer filtern"
-                  value={filters.serialNumber}
-                  onChange={(value) => setFilter("serialNumber", value)}
-                />
-              </th>
-              <th className="px-3 py-2 font-normal">
-                <ColumnFilterInput
-                  label="Hersteller filtern"
-                  value={filters.manufacturer}
-                  onChange={(value) => setFilter("manufacturer", value)}
-                />
-              </th>
-              <th className="px-3 py-2 font-normal">
-                <ColumnFilterInput
-                  label="Dokumente filtern"
-                  value={filters.documents}
-                  onChange={(value) => setFilter("documents", value)}
-                />
-              </th>
+              {columns.map((column) => (
+                <th key={column} className="px-3 py-2 font-normal">
+                  <ColumnFilterInput
+                    label={`${columnLabel(layout ?? { fields: FALLBACK_FIELDS }, column)} filtern`}
+                    value={filters[column]}
+                    onChange={(value) => setFilter(column, value)}
+                  />
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={8} className="px-3 py-8 text-on-surface-variant">
+                <td colSpan={columns.length} className="px-3 py-8 text-on-surface-variant">
                   Laden…
                 </td>
               </tr>
             ) : visibleAssets.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-3 py-8 text-on-surface-variant">
+                <td colSpan={columns.length} className="px-3 py-8 text-on-surface-variant">
                   {emptyMessage}
                 </td>
               </tr>
@@ -531,26 +578,27 @@ export function AssetsPage() {
                     ].join(" ")}
                     aria-selected={isSelected}
                   >
-                    <td className="px-3 py-2">
-                      <AssetThumbnail src={item.thumbnailUrl} alt={item.key} />
-                    </td>
-                    <td className="px-3 py-3 font-semibold">{item.key}</td>
-                    <td className="px-3 py-3">
-                      <AssetTypeChip type={item.type} />
-                    </td>
-                    <td className="px-3 py-3">
-                      {displayOptional(item.parentKey)}
-                    </td>
-                    <td className="px-3 py-3">{item.costCenterKey}</td>
-                    <td className="px-3 py-3">
-                      {displayOptional(item.serialNumber)}
-                    </td>
-                    <td className="px-3 py-3">
-                      {displayOptional(item.manufacturer)}
-                    </td>
-                    <td className="px-3 py-3">
-                      <DocumentCountCell count={docCount} />
-                    </td>
+                    {columns.map((column) => (
+                      <td
+                        key={column}
+                        className={[
+                          column === "thumbnail" ? "px-3 py-2" : "px-3 py-3",
+                          column === "key" ? "font-semibold" : "",
+                        ].join(" ")}
+                      >
+                        {column === "thumbnail" ? (
+                          <AssetThumbnail src={item.thumbnailUrl} alt={item.key} />
+                        ) : column === "type" ? (
+                          <AssetTypeChip type={item.type} />
+                        ) : column === "documents" ? (
+                          <DocumentCountCell count={docCount} />
+                        ) : (
+                          <TruncatedCell tooltip={assetCellText(item, column, docCount)}>
+                            {assetCellText(item, column, docCount)}
+                          </TruncatedCell>
+                        )}
+                      </td>
+                    ))}
                   </tr>
                 );
               })
@@ -602,19 +650,20 @@ function AssetTypeChip(props: { type: AssetType }) {
   const tone = tokenTone(meta.color);
   const Icon = meta.icon;
   return (
-    <span
-      title={meta.label}
-      className={[
-        "inline-flex h-6 max-w-full items-center gap-1 rounded px-2 text-xs font-semibold",
-        tone ? "" : "bg-surface-container-high text-on-surface",
-      ]
-        .filter(Boolean)
-        .join(" ")}
-      style={tone ?? undefined}
-    >
-      <Icon size={14} stroke={1.75} aria-hidden />
-      <span className="truncate">{meta.label}</span>
-    </span>
+    <TruncatedCell tooltip={meta.label}>
+      <span
+        className={[
+          "inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded px-2 text-xs font-semibold",
+          tone ? "" : "bg-surface-container-high text-on-surface",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        style={tone ?? undefined}
+      >
+        <Icon size={14} stroke={1.75} aria-hidden className="shrink-0" />
+        <span className="truncate">{meta.label}</span>
+      </span>
+    </TruncatedCell>
   );
 }
 
@@ -640,7 +689,7 @@ function SortableHeader(props: {
   label: string;
   column: SortColumn;
   activeColumn: SortColumn;
-  direction: SortDirection;
+  direction: LayoutSortDefinition["direction"];
   onSort: (column: SortColumn) => void;
 }) {
   const isActive = props.activeColumn === props.column;
@@ -656,24 +705,26 @@ function SortableHeader(props: {
         type="button"
         onClick={() => props.onSort(props.column)}
         className={[
-          "inline-flex items-center gap-1 uppercase transition-colors",
+          "inline-flex w-full min-w-0 items-center gap-1 uppercase transition-colors",
           isActive
             ? "text-on-surface"
             : "text-on-surface-variant hover:text-on-surface",
         ].join(" ")}
       >
-        <span>{props.label}</span>
+        <TruncatedCell tooltip={props.label} className="min-w-0 flex-1">
+          {props.label}
+        </TruncatedCell>
         {isActive ? (
           props.direction === "asc" ? (
-            <IconChevronUp size={14} stroke={2} aria-hidden />
+            <IconChevronUp size={14} stroke={2} aria-hidden className="shrink-0" />
           ) : (
-            <IconChevronDown size={14} stroke={2} aria-hidden />
+            <IconChevronDown size={14} stroke={2} aria-hidden className="shrink-0" />
           )
         ) : (
           <IconSelector
             size={14}
             stroke={1.75}
-            className="opacity-40"
+            className="shrink-0 opacity-40"
             aria-hidden
           />
         )}

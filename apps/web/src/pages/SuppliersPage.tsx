@@ -14,6 +14,7 @@ import {
   type MouseEvent,
 } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { TruncatedCell } from "../components/TruncatedCell";
 import { AppTitle } from "../components/layout/AppTitle";
 import { OptionsActions } from "../components/layout/OptionsActions";
 import {
@@ -22,6 +23,13 @@ import {
   useGlobalSearchQuery,
   useRegisterGlobalSearch,
 } from "../lib/globalSearch";
+import {
+  columnLabel,
+  LayoutsApiError,
+  resolveLayout,
+  type LayoutSortDefinition,
+  type ManagedLayout,
+} from "../lib/layouts";
 import { setPanelTransitionDirection } from "../lib/panelTransition";
 import {
   SuppliersApiError,
@@ -30,19 +38,25 @@ import {
   type ManagedSupplier,
 } from "../lib/suppliers";
 
-type SortColumn = "key" | "name" | "city";
+type SortColumn = "key" | "name" | "street" | "postalCode" | "city" | "country";
 type SortDirection = "asc" | "desc";
 
 type ColumnFilters = {
   key: string;
   name: string;
+  street: string;
+  postalCode: string;
   city: string;
+  country: string;
 };
 
 const EMPTY_FILTERS: ColumnFilters = {
   key: "",
   name: "",
+  street: "",
+  postalCode: "",
   city: "",
+  country: "",
 };
 
 function compareSuppliers(
@@ -55,20 +69,43 @@ function compareSuppliers(
       return a.key.localeCompare(b.key, "de");
     case "name":
       return a.name.localeCompare(b.name, "de");
+    case "street":
+      return (a.street ?? "").localeCompare(b.street ?? "", "de");
+    case "postalCode":
+      return (a.postalCode ?? "").localeCompare(b.postalCode ?? "", "de");
     case "city":
       return (a.city ?? "").localeCompare(b.city ?? "", "de");
+    case "country":
+      return (a.country ?? "").localeCompare(b.country ?? "", "de");
   }
+}
+
+function compareBySort(
+  a: ManagedSupplier,
+  b: ManagedSupplier,
+  sort: LayoutSortDefinition[],
+): number {
+  for (const entry of sort) {
+    if (!isSupplierColumnId(entry.columnId)) continue;
+    const result = compareSuppliers(a, b, entry.columnId);
+    if (result !== 0) {
+      return entry.direction === "asc" ? result : -result;
+    }
+  }
+  return 0;
 }
 
 function matchesFilters(
   supplier: ManagedSupplier,
   filters: ColumnFilters,
+  visibleColumns: SortColumn[],
 ): boolean {
-  return (
-    textIncludes(supplier.key, filters.key) &&
-    textIncludes(supplier.name, filters.name) &&
-    textIncludes(supplier.city ?? "", filters.city)
-  );
+  for (const column of visibleColumns) {
+    if (!textIncludes(supplierCellText(supplier, column), filters[column])) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function searchableSupplierText(supplier: ManagedSupplier): string[] {
@@ -82,25 +119,123 @@ function searchableSupplierText(supplier: ManagedSupplier): string[] {
   ];
 }
 
+function isSupplierColumnId(value: string): value is SortColumn {
+  return (
+    value === "key" ||
+    value === "name" ||
+    value === "street" ||
+    value === "postalCode" ||
+    value === "city" ||
+    value === "country"
+  );
+}
+
+function supplierCellText(supplier: ManagedSupplier, column: SortColumn): string {
+  switch (column) {
+    case "key":
+      return supplier.key;
+    case "name":
+      return supplier.name;
+    case "street":
+      return supplier.street ?? "—";
+    case "postalCode":
+      return supplier.postalCode ?? "—";
+    case "city":
+      return supplier.city ?? "—";
+    case "country":
+      return supplier.country ?? "—";
+  }
+}
+
+const FALLBACK_FIELDS: ManagedLayout["fields"] = [
+  {
+    id: "key",
+    label: "Schlüssel",
+    sectionId: "base",
+    requiredListVisible: true,
+    requiredFormVisible: true,
+    required: true,
+    active: true,
+    systemAttributes: true,
+  },
+  {
+    id: "name",
+    label: "Name",
+    sectionId: "base",
+    requiredListVisible: true,
+    requiredFormVisible: true,
+    required: true,
+    active: true,
+    systemAttributes: true,
+  },
+  {
+    id: "street",
+    label: "Straße",
+    sectionId: "address",
+    requiredListVisible: false,
+    requiredFormVisible: false,
+    required: false,
+    active: true,
+    systemAttributes: false,
+  },
+  {
+    id: "postalCode",
+    label: "PLZ",
+    sectionId: "address",
+    requiredListVisible: false,
+    requiredFormVisible: false,
+    required: false,
+    active: true,
+    systemAttributes: false,
+  },
+  {
+    id: "city",
+    label: "Ort",
+    sectionId: "address",
+    requiredListVisible: true,
+    requiredFormVisible: false,
+    required: false,
+    active: true,
+    systemAttributes: false,
+  },
+  {
+    id: "country",
+    label: "Land",
+    sectionId: "address",
+    requiredListVisible: false,
+    requiredFormVisible: false,
+    required: false,
+    active: true,
+    systemAttributes: false,
+  },
+];
+
 export function SuppliersPage() {
   const navigate = useNavigate();
   useRegisterGlobalSearch("lp");
   const searchQuery = useGlobalSearchQuery();
   const [suppliers, setSuppliers] = useState<ManagedSupplier[]>([]);
+  const [layout, setLayout] = useState<ManagedLayout | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [selectionAnchorIndex, setSelectionAnchorIndex] = useState(0);
-  const [sortColumn, setSortColumn] = useState<SortColumn>("key");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+  const [sessionSort, setSessionSort] = useState<LayoutSortDefinition[] | null>(
+    null,
+  );
   const [filters, setFilters] = useState<ColumnFilters>(EMPTY_FILTERS);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const next = await listSuppliers();
+      const [next, nextLayout] = await Promise.all([
+        listSuppliers(),
+        resolveLayout("suppliers"),
+      ]);
       setSuppliers(next);
+      setLayout(nextLayout);
+      setSessionSort(null);
       setSelectedKeys((prev) => {
         const valid = new Set(next.map((item) => item.key));
         const kept = new Set<string>();
@@ -111,7 +246,7 @@ export function SuppliersPage() {
       });
     } catch (err) {
       setError(
-        err instanceof SuppliersApiError
+        err instanceof SuppliersApiError || err instanceof LayoutsApiError
           ? err.message
           : "Lieferanten konnten nicht geladen werden",
       );
@@ -124,18 +259,33 @@ export function SuppliersPage() {
     void load();
   }, [load]);
 
+  const visibleColumns = useMemo(() => {
+    if (!layout) return ["key", "name", "city"] as SortColumn[];
+    return layout.definition.list.columns
+      .filter((column) => column.visible && isSupplierColumnId(column.id))
+      .map((column) => column.id as SortColumn);
+  }, [layout]);
+
+  const activeSort = useMemo(() => {
+    if (sessionSort && sessionSort.length > 0) return sessionSort;
+    if (layout?.definition.list.sort.length) return layout.definition.list.sort;
+    return [{ columnId: "key", direction: "asc" as const }];
+  }, [layout, sessionSort]);
+
+  const primarySort = activeSort[0] ?? {
+    columnId: "key",
+    direction: "asc" as const,
+  };
+
   const visibleSuppliers = useMemo(() => {
     const filtered = suppliers.filter(
       (item) =>
-        matchesFilters(item, filters) &&
+        matchesFilters(item, filters, visibleColumns) &&
         matchesAnyField(searchQuery, searchableSupplierText(item)),
     );
-    filtered.sort((a, b) => {
-      const result = compareSuppliers(a, b, sortColumn);
-      return sortDirection === "asc" ? result : -result;
-    });
+    filtered.sort((a, b) => compareBySort(a, b, activeSort));
     return filtered;
-  }, [suppliers, filters, searchQuery, sortColumn, sortDirection]);
+  }, [activeSort, filters, searchQuery, suppliers, visibleColumns]);
 
   useEffect(() => {
     const visible = new Set(visibleSuppliers.map((item) => item.key));
@@ -155,12 +305,18 @@ export function SuppliersPage() {
   }
 
   function toggleSort(column: SortColumn) {
-    if (sortColumn === column) {
-      setSortDirection((dir) => (dir === "asc" ? "desc" : "asc"));
-      return;
-    }
-    setSortColumn(column);
-    setSortDirection("asc");
+    setSessionSort((prev) => {
+      const current = prev?.[0] ?? activeSort[0];
+      if (current?.columnId === column) {
+        return [
+          {
+            columnId: column,
+            direction: current.direction === "asc" ? "desc" : "asc",
+          },
+        ];
+      }
+      return [{ columnId: column, direction: "asc" }];
+    });
   }
 
   function selectRow(event: MouseEvent, index: number, key: string) {
@@ -245,6 +401,8 @@ export function SuppliersPage() {
       : searchQuery.trim()
         ? "Keine Treffer für die aktuelle Suche."
         : "Keine Treffer für die aktuellen Filter.";
+  const headerColumns: SortColumn[] =
+    visibleColumns.length > 0 ? visibleColumns : ["key"];
 
   return (
     <div className="panel-transition">
@@ -328,63 +486,40 @@ export function SuppliersPage() {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+        <table className="table-fixed w-full min-w-[640px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-outline-variant text-xs font-medium tracking-wide text-on-surface-variant uppercase">
-              <SortableHeader
-                label="Schlüssel"
-                column="key"
-                activeColumn={sortColumn}
-                direction={sortDirection}
-                onSort={toggleSort}
-              />
-              <SortableHeader
-                label="Name"
-                column="name"
-                activeColumn={sortColumn}
-                direction={sortDirection}
-                onSort={toggleSort}
-              />
-              <SortableHeader
-                label="Ort"
-                column="city"
-                activeColumn={sortColumn}
-                direction={sortDirection}
-                onSort={toggleSort}
-              />
+              {headerColumns.map((column) => (
+                <SortableHeader
+                  key={column}
+                  label={columnLabel(layout ?? { fields: FALLBACK_FIELDS }, column)}
+                  column={column}
+                  activeColumn={primarySort.columnId as SortColumn}
+                  direction={primarySort.direction}
+                  onSort={toggleSort}
+                />
+              ))}
             </tr>
             <tr
               className="border-b border-outline-variant bg-surface-container-low"
               onClick={(event) => event.stopPropagation()}
             >
-              <th className="px-3 py-2 font-normal">
-                <ColumnFilterInput
-                  label="Schlüssel filtern"
-                  value={filters.key}
-                  onChange={(value) => setFilter("key", value)}
-                />
-              </th>
-              <th className="px-3 py-2 font-normal">
-                <ColumnFilterInput
-                  label="Name filtern"
-                  value={filters.name}
-                  onChange={(value) => setFilter("name", value)}
-                />
-              </th>
-              <th className="px-3 py-2 font-normal">
-                <ColumnFilterInput
-                  label="Ort filtern"
-                  value={filters.city}
-                  onChange={(value) => setFilter("city", value)}
-                />
-              </th>
+              {headerColumns.map((column) => (
+                <th key={column} className="px-3 py-2 font-normal">
+                  <ColumnFilterInput
+                    label={`${columnLabel(layout ?? { fields: FALLBACK_FIELDS }, column)} filtern`}
+                    value={filters[column]}
+                    onChange={(value) => setFilter(column, value)}
+                  />
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
                 <td
-                  colSpan={3}
+                  colSpan={headerColumns.length}
                   className="px-3 py-8 text-on-surface-variant"
                 >
                   Laden…
@@ -393,7 +528,7 @@ export function SuppliersPage() {
             ) : visibleSuppliers.length === 0 ? (
               <tr>
                 <td
-                  colSpan={3}
+                  colSpan={headerColumns.length}
                   className="px-3 py-8 text-on-surface-variant"
                 >
                   {emptyMessage}
@@ -415,9 +550,19 @@ export function SuppliersPage() {
                     ].join(" ")}
                     aria-selected={isSelected}
                   >
-                    <td className="px-3 py-3 font-semibold">{item.key}</td>
-                    <td className="px-3 py-3">{item.name}</td>
-                    <td className="px-3 py-3">{item.city ?? "—"}</td>
+                    {headerColumns.map((column) => (
+                      <td
+                        key={column}
+                        className={[
+                          "px-3 py-3",
+                          column === "key" ? "font-semibold" : "",
+                        ].join(" ")}
+                      >
+                        <TruncatedCell tooltip={supplierCellText(item, column)}>
+                          {supplierCellText(item, column)}
+                        </TruncatedCell>
+                      </td>
+                    ))}
                   </tr>
                 );
               })
@@ -451,7 +596,7 @@ function SortableHeader(props: {
   label: string;
   column: SortColumn;
   activeColumn: SortColumn;
-  direction: SortDirection;
+  direction: LayoutSortDefinition["direction"];
   onSort: (column: SortColumn) => void;
 }) {
   const isActive = props.activeColumn === props.column;
@@ -467,24 +612,26 @@ function SortableHeader(props: {
         type="button"
         onClick={() => props.onSort(props.column)}
         className={[
-          "inline-flex items-center gap-1 uppercase transition-colors",
+          "inline-flex w-full min-w-0 items-center gap-1 uppercase transition-colors",
           isActive
             ? "text-on-surface"
             : "text-on-surface-variant hover:text-on-surface",
         ].join(" ")}
       >
-        <span>{props.label}</span>
+        <TruncatedCell tooltip={props.label} className="min-w-0 flex-1">
+          {props.label}
+        </TruncatedCell>
         {isActive ? (
           props.direction === "asc" ? (
-            <IconChevronUp size={14} stroke={2} aria-hidden />
+            <IconChevronUp size={14} stroke={2} aria-hidden className="shrink-0" />
           ) : (
-            <IconChevronDown size={14} stroke={2} aria-hidden />
+            <IconChevronDown size={14} stroke={2} aria-hidden className="shrink-0" />
           )
         ) : (
           <IconSelector
             size={14}
             stroke={1.75}
-            className="opacity-40"
+            className="shrink-0 opacity-40"
             aria-hidden
           />
         )}

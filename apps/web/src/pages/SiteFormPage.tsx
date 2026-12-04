@@ -1,4 +1,11 @@
-import { IconBuilding, IconPalette, IconX } from "@tabler/icons-react";
+import {
+  IconBuilding,
+  IconDots,
+  IconForms,
+  IconPalette,
+  IconX,
+  type Icon,
+} from "@tabler/icons-react";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { FloatingField } from "../components/FloatingField";
@@ -9,6 +16,18 @@ import { AppTitle } from "../components/layout/AppTitle";
 import { OptionsActions } from "../components/layout/OptionsActions";
 import { syncStoredUserSites } from "../lib/auth";
 import { SearchableField, useRegisterGlobalSearch } from "../lib/globalSearch";
+import {
+  colSpanClass,
+  formFieldLabel,
+  formSectionMeta,
+  LayoutsApiError,
+  resolveFieldActive,
+  resolveFieldRequired,
+  resolveLayout,
+  resolveSectionTitle,
+  type LayoutFormDefinition,
+  type ManagedLayout,
+} from "../lib/layouts";
 import { setPanelTransitionDirection } from "../lib/panelTransition";
 import {
   createSite,
@@ -22,6 +41,42 @@ type Mode = "create" | "edit";
 const FORM_ID = "site-form";
 const DEFAULT_COLOR = "#2563EB";
 const HEX_PATTERN = /^#[0-9A-Fa-f]{6}$/;
+
+const DEFAULT_FORM: LayoutFormDefinition = {
+  sections: [
+    {
+      id: "base",
+      title: null,
+      custom: false,
+      fields: [
+        { id: "key", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+        { id: "name", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+      ],
+    },
+    {
+      id: "misc",
+      title: null,
+      custom: false,
+      fields: [
+        { id: "colorCode", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+      ],
+    },
+  ],
+};
+
+const SECTION_ICONS: Record<string, Icon> = {
+  cash: IconBuilding,
+  dots: IconPalette,
+  forms: IconForms,
+};
+
+function sectionIcon(iconKey: string): Icon {
+  return SECTION_ICONS[iconKey] ?? IconForms;
+}
+
+function isSiteFieldId(value: string): value is "key" | "name" | "colorCode" {
+  return value === "key" || value === "name" || value === "colorCode";
+}
 
 function normalizeHexInput(value: string): string {
   const trimmed = value.trim();
@@ -40,6 +95,7 @@ export function SiteFormPage() {
   const [name, setName] = useState("");
   const [colorCode, setColorCode] = useState(DEFAULT_COLOR);
   const [uid, setUid] = useState<string | null>(null);
+  const [layout, setLayout] = useState<ManagedLayout | null>(null);
   const [loading, setLoading] = useState(mode === "edit");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,13 +107,16 @@ export function SiteFormPage() {
     let cancelled = false;
 
     async function load() {
-      if (mode !== "edit" || !routeKey) {
-        setLoading(false);
-        return;
-      }
-
       setError(null);
       try {
+        const resolved = await resolveLayout("sites");
+        if (cancelled) return;
+        setLayout(resolved);
+
+        if (mode !== "edit" || !routeKey) {
+          return;
+        }
+
         const site = await getSite(routeKey);
         if (cancelled) return;
         setOriginalKey(site.key);
@@ -68,7 +127,7 @@ export function SiteFormPage() {
       } catch (err) {
         if (!cancelled) {
           setError(
-            err instanceof SitesApiError
+            err instanceof SitesApiError || err instanceof LayoutsApiError
               ? err.message
               : "Formular konnte nicht geladen werden",
           );
@@ -175,8 +234,19 @@ export function SiteFormPage() {
 
   const pageTitle =
     mode === "create" ? "Mandant anlegen" : "Mandant bearbeiten";
-
   const pickerValue = HEX_PATTERN.test(colorCode) ? colorCode : DEFAULT_COLOR;
+  const formDefinition = layout?.definition.form ?? DEFAULT_FORM;
+  const metaLayout = {
+    formSections: layout?.formSections ?? [
+      { id: "base", title: "Basis Informationen", icon: "cash" },
+      { id: "misc", title: "Sonstiges", icon: "dots" },
+    ],
+    fields: layout?.fields ?? [
+      { id: "key", label: "Schlüssel", sectionId: "base", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+      { id: "name", label: "Name", sectionId: "base", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+      { id: "colorCode", label: "Farbcode", sectionId: "misc", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+    ],
+  };
 
   return (
     <div className="panel-transition">
@@ -236,69 +306,109 @@ export function SiteFormPage() {
           className="mt-8 flex w-full flex-col gap-8 px-3"
           onSubmit={onSubmit}
         >
-          <FormSection
-            headingId="site-base-heading"
-            title="Basis Informationen"
-            icon={IconBuilding}
-          >
-            <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-              <Field
-                id="site-key"
-                label="Schlüssel"
-                value={key}
-                onChange={setKey}
-                required
-                autoComplete="off"
-              />
-              <Field
-                id="site-name"
-                label="Name"
-                value={name}
-                onChange={setName}
-                required
-                autoComplete="organization"
-              />
-            </div>
-          </FormSection>
+          {formDefinition.sections.map((section) => {
+            const meta = formSectionMeta(metaLayout, section.id);
+            const title = resolveSectionTitle(section, metaLayout);
+            const IconComponent = sectionIcon(
+              section.custom ? "forms" : (meta?.icon ?? "cash"),
+            );
+            const isMisc = section.id === "misc";
+            const visibleFields = section.fields.filter(
+              (field) => field.visible && isSiteFieldId(field.id),
+            );
+            if (visibleFields.length === 0 && !isMisc) return null;
 
-          <MiscFormSection
-            headingId="site-misc-heading"
-            uid={uid}
-            icon={IconPalette}
-          >
-            <SearchableField texts={["Farbcode", colorCode]}>
-              <div>
-                <span className="mb-1.5 block text-xs font-medium leading-4 text-on-surface-variant">
-                  Farbcode
-                  <span className="ml-0.5 text-error" aria-hidden>
-                    *
-                  </span>
-                </span>
-                <div className="flex items-center gap-3">
-                  <input
-                    id="site-color-picker"
-                    type="color"
-                    value={pickerValue}
-                    onChange={(event) =>
-                      onColorPickerChange(event.target.value)
-                    }
-                    required
-                    aria-label="Farbe wählen"
-                    className="h-11 w-14 shrink-0 cursor-pointer rounded border border-error/60 bg-surface-container-lowest p-1 focus:border-error focus:ring-1 focus:ring-error focus:outline-none"
-                  />
-                  <FloatingField
-                    id="site-color-hex"
-                    label="Hex"
-                    value={colorCode}
-                    onChange={onHexChange}
-                    required
-                    autoComplete="off"
-                    inputClassName="font-mono uppercase"
-                  />
+            if (isMisc) {
+              return (
+                <MiscFormSection
+                  key={section.id}
+                  headingId={`site-${section.id}-heading`}
+                  uid={uid}
+                  icon={IconComponent}
+                >
+                  {visibleFields.map((field) => (
+                    <div
+                      key={field.id}
+                      className={[
+                        colSpanClass(field.colSpan),
+                        field.rowBreak ? "col-start-1" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
+                      <SearchableField texts={[formFieldLabel(metaLayout, field.id), colorCode]}>
+                        <div>
+                          <span className="mb-1.5 block text-xs font-medium leading-4 text-on-surface-variant">
+                            {formFieldLabel(metaLayout, field.id)}
+                            {resolveFieldRequired(metaLayout, field) ? (
+                              <span className="ml-0.5 text-error" aria-hidden>
+                                *
+                              </span>
+                            ) : null}
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <input
+                              id="site-color-picker"
+                              type="color"
+                              value={pickerValue}
+                              onChange={(event) => onColorPickerChange(event.target.value)}
+                              required={resolveFieldRequired(metaLayout, field)}
+                              disabled={!resolveFieldActive(metaLayout, field)}
+                              aria-label="Farbe wählen"
+                              className="h-11 w-14 shrink-0 cursor-pointer rounded border border-error/60 bg-surface-container-lowest p-1 focus:border-error focus:ring-1 focus:ring-error focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                            />
+                            <FloatingField
+                              id="site-color-hex"
+                              label="Hex"
+                              value={colorCode}
+                              onChange={onHexChange}
+                              required={resolveFieldRequired(metaLayout, field)}
+                              readOnly={!resolveFieldActive(metaLayout, field)}
+                              autoComplete="off"
+                              inputClassName="font-mono uppercase"
+                            />
+                          </div>
+                        </div>
+                      </SearchableField>
+                    </div>
+                  ))}
+                </MiscFormSection>
+              );
+            }
+
+            return (
+              <FormSection
+                key={section.id}
+                headingId={`site-${section.id}-heading`}
+                title={title}
+                icon={IconComponent}
+              >
+                <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                  {visibleFields.map((field) => (
+                    <div
+                      key={field.id}
+                      className={[
+                        colSpanClass(field.colSpan),
+                        field.rowBreak ? "col-start-1" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
+                      <Field
+                        id={`site-${field.id}`}
+                        label={formFieldLabel(metaLayout, field.id)}
+                        value={field.id === "key" ? key : name}
+                        onChange={field.id === "key" ? setKey : setName}
+                        required={resolveFieldRequired(metaLayout, field)}
+                        readOnly={!resolveFieldActive(metaLayout, field)}
+                        autoComplete={field.id === "name" ? "organization" : "off"}
+                      />
+                    </div>
+                  ))}
                 </div>
-              </div>
-            </SearchableField>
-          </MiscFormSection>
+              </FormSection>
+            );
+          })}
         </form>
       )}
     </div>
@@ -311,6 +421,7 @@ function Field(props: {
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
+  readOnly?: boolean;
   autoComplete?: string;
 }) {
   return (
@@ -321,6 +432,7 @@ function Field(props: {
         value={props.value}
         onChange={props.onChange}
         required={props.required}
+        readOnly={props.readOnly}
         autoComplete={props.autoComplete}
       />
     </SearchableField>

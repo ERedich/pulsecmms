@@ -17,6 +17,7 @@ import {
   type MouseEvent,
 } from "react";
 import { useNavigate } from "react-router-dom";
+import { TruncatedCell } from "../components/TruncatedCell";
 import { AppTitle } from "../components/layout/AppTitle";
 import { OptionsActions } from "../components/layout/OptionsActions";
 import {
@@ -547,7 +548,7 @@ export function AssetTreePage() {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[960px] border-collapse text-left text-sm">
+        <table className="table-fixed w-full min-w-[960px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-outline-variant text-xs font-medium tracking-wide text-on-surface-variant uppercase">
               <th className="w-14 px-3 py-3 font-medium">Bild</th>
@@ -714,18 +715,31 @@ export function AssetTreePage() {
                         ) : (
                           <span className="inline-block h-6 w-6 shrink-0" />
                         )}
-                        <span className="truncate">{row.asset.key}</span>
+                        <TruncatedCell
+                          tooltip={row.asset.key}
+                          className="min-w-0 flex-1"
+                        >
+                          {row.asset.key}
+                        </TruncatedCell>
                       </div>
                     </td>
                     <td className="px-3 py-3">
                       <AssetTypeChip type={row.asset.type} />
                     </td>
-                    <td className="px-3 py-3">{row.asset.costCenterKey}</td>
                     <td className="px-3 py-3">
-                      {displayOptional(row.asset.serialNumber)}
+                      <TruncatedCell tooltip={row.asset.costCenterKey}>
+                        {row.asset.costCenterKey}
+                      </TruncatedCell>
                     </td>
                     <td className="px-3 py-3">
-                      {displayOptional(row.asset.manufacturer)}
+                      <TruncatedCell tooltip={displayOptional(row.asset.serialNumber)}>
+                        {displayOptional(row.asset.serialNumber)}
+                      </TruncatedCell>
+                    </td>
+                    <td className="px-3 py-3">
+                      <TruncatedCell tooltip={displayOptional(row.asset.manufacturer)}>
+                        {displayOptional(row.asset.manufacturer)}
+                      </TruncatedCell>
                     </td>
                     <td className="px-3 py-3">
                       <DocumentCountCell count={docCount} />
@@ -781,19 +795,20 @@ function AssetTypeChip(props: { type: AssetType }) {
   const tone = tokenTone(meta.color);
   const Icon = meta.icon;
   return (
-    <span
-      title={meta.label}
-      className={[
-        "inline-flex h-6 max-w-full items-center gap-1 rounded px-2 text-xs font-semibold",
-        tone ? "" : "bg-surface-container-high text-on-surface",
-      ]
-        .filter(Boolean)
-        .join(" ")}
-      style={tone ?? undefined}
-    >
-      <Icon size={14} stroke={1.75} aria-hidden />
-      <span className="truncate">{meta.label}</span>
-    </span>
+    <TruncatedCell tooltip={meta.label}>
+      <span
+        className={[
+          "inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded px-2 text-xs font-semibold",
+          tone ? "" : "bg-surface-container-high text-on-surface",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        style={tone ?? undefined}
+      >
+        <Icon size={14} stroke={1.75} aria-hidden className="shrink-0" />
+        <span className="truncate">{meta.label}</span>
+      </span>
+    </TruncatedCell>
   );
 }
 
@@ -835,24 +850,26 @@ function SortableHeader(props: {
         type="button"
         onClick={() => props.onSort(props.column)}
         className={[
-          "inline-flex items-center gap-1 uppercase transition-colors",
+          "inline-flex w-full min-w-0 items-center gap-1 uppercase transition-colors",
           isActive
             ? "text-on-surface"
             : "text-on-surface-variant hover:text-on-surface",
         ].join(" ")}
       >
-        <span>{props.label}</span>
+        <TruncatedCell tooltip={props.label} className="min-w-0 flex-1">
+          {props.label}
+        </TruncatedCell>
         {isActive ? (
           props.direction === "asc" ? (
-            <IconChevronUp size={14} stroke={2} aria-hidden />
+            <IconChevronUp size={14} stroke={2} aria-hidden className="shrink-0" />
           ) : (
-            <IconChevronDown size={14} stroke={2} aria-hidden />
+            <IconChevronDown size={14} stroke={2} aria-hidden className="shrink-0" />
           )
         ) : (
           <IconSelector
             size={14}
             stroke={1.75}
-            className="opacity-40"
+            className="shrink-0 opacity-40"
             aria-hidden
           />
         )}

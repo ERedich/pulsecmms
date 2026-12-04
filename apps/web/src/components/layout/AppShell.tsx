@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Navigate, Outlet } from "react-router-dom";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import {
   AUTH_USER_UPDATED_EVENT,
   clearSession,
@@ -18,6 +18,12 @@ export function AppShell() {
   const [user, setUser] = useState<AuthUser | null>(() => getStoredUser());
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
+  const location = useLocation();
+  const mainRef = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    mainRef.current?.scrollTo(0, 0);
+  }, [location.key]);
 
   useEffect(() => {
     function onUserUpdated() {
@@ -82,12 +88,15 @@ export function AppShell() {
             }}
           />
 
-          <div className="relative z-0 flex min-h-screen flex-col pl-0 lg:pl-72">
+          <div className="relative z-0 flex h-dvh flex-col overflow-hidden pl-0 lg:pl-72">
             <TopNavbar
               sidebarOpen={sidebarOpen}
               onToggleSidebar={() => setSidebarOpen((value) => !value)}
             />
-            <main className="w-full flex-1 bg-background">
+            <main
+              ref={mainRef}
+              className="panel-shell w-full min-h-0 flex-1 overflow-auto bg-background"
+            >
               <div className="w-full pb-20">
                 <Outlet />
               </div>

@@ -1,4 +1,4 @@
-export const DOCUMENT_APPS = ["assets"] as const;
+export const DOCUMENT_APPS = ["assets", "orders"] as const;
 
 export type DocumentApp = (typeof DOCUMENT_APPS)[number];
 

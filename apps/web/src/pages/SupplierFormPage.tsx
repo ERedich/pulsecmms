@@ -1,4 +1,11 @@
-import { IconMapPin, IconTruck, IconX } from "@tabler/icons-react";
+import {
+  IconDots,
+  IconForms,
+  IconMapPin,
+  IconTruck,
+  IconX,
+  type Icon,
+} from "@tabler/icons-react";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { FloatingField } from "../components/FloatingField";
@@ -9,6 +16,18 @@ import { AppTitle } from "../components/layout/AppTitle";
 import { OptionsActions } from "../components/layout/OptionsActions";
 import { getStoredUser } from "../lib/auth";
 import { SearchableField, useRegisterGlobalSearch } from "../lib/globalSearch";
+import {
+  colSpanClass,
+  formFieldLabel,
+  formSectionMeta,
+  LayoutsApiError,
+  resolveFieldActive,
+  resolveFieldRequired,
+  resolveLayout,
+  resolveSectionTitle,
+  type LayoutFormDefinition,
+  type ManagedLayout,
+} from "../lib/layouts";
 import { setPanelTransitionDirection } from "../lib/panelTransition";
 import {
   SuppliersApiError,
@@ -20,6 +39,56 @@ import {
 type Mode = "create" | "edit";
 
 const FORM_ID = "supplier-form";
+
+const DEFAULT_FORM: LayoutFormDefinition = {
+  sections: [
+    {
+      id: "base",
+      title: null,
+      custom: false,
+      fields: [
+        { id: "key", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+        { id: "name", visible: true, colSpan: 2, required: true, active: true, rowBreak: false },
+      ],
+    },
+    {
+      id: "address",
+      title: null,
+      custom: false,
+      fields: [
+        { id: "street", visible: true, colSpan: 3, required: false, active: true, rowBreak: false },
+        { id: "postalCode", visible: true, colSpan: 1, required: false, active: true, rowBreak: true },
+        { id: "city", visible: true, colSpan: 1, required: false, active: true, rowBreak: false },
+        { id: "country", visible: true, colSpan: 1, required: false, active: true, rowBreak: false },
+      ],
+    },
+    { id: "misc", title: null, custom: false, fields: [] },
+  ],
+};
+
+const SECTION_ICONS: Record<string, Icon> = {
+  cash: IconTruck,
+  dots: IconDots,
+  forms: IconForms,
+};
+
+function sectionIcon(iconKey: string): Icon {
+  if (iconKey === "address") return IconMapPin;
+  return SECTION_ICONS[iconKey] ?? IconForms;
+}
+
+function isSupplierFieldId(
+  value: string,
+): value is "key" | "name" | "street" | "postalCode" | "city" | "country" {
+  return (
+    value === "key" ||
+    value === "name" ||
+    value === "street" ||
+    value === "postalCode" ||
+    value === "city" ||
+    value === "country"
+  );
+}
 
 function emptyToNull(value: string): string | null {
   const trimmed = value.trim();
@@ -41,6 +110,7 @@ export function SupplierFormPage() {
   const [city, setCity] = useState("");
   const [country, setCountry] = useState("");
   const [uid, setUid] = useState<string | null>(null);
+  const [layout, setLayout] = useState<ManagedLayout | null>(null);
   const [loading, setLoading] = useState(mode === "edit");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,13 +122,16 @@ export function SupplierFormPage() {
     let cancelled = false;
 
     async function load() {
-      if (mode !== "edit" || !routeKey) {
-        setLoading(false);
-        return;
-      }
-
       setError(null);
       try {
+        const resolved = await resolveLayout("suppliers");
+        if (cancelled) return;
+        setLayout(resolved);
+
+        if (mode !== "edit" || !routeKey) {
+          return;
+        }
+
         const supplier = await getSupplier(routeKey);
         if (cancelled) return;
         setOriginalKey(supplier.key);
@@ -72,7 +145,7 @@ export function SupplierFormPage() {
       } catch (err) {
         if (!cancelled) {
           setError(
-            err instanceof SuppliersApiError
+            err instanceof SuppliersApiError || err instanceof LayoutsApiError
               ? err.message
               : "Formular konnte nicht geladen werden",
           );
@@ -159,6 +232,44 @@ export function SupplierFormPage() {
 
   const pageTitle =
     mode === "create" ? "Lieferant anlegen" : "Lieferant bearbeiten";
+  const formDefinition = layout?.definition.form ?? DEFAULT_FORM;
+  const metaLayout = {
+    formSections: layout?.formSections ?? [
+      { id: "base", title: "Basis Informationen", icon: "cash" },
+      { id: "address", title: "Adresse", icon: "address" },
+      { id: "misc", title: "Sonstiges", icon: "dots" },
+    ],
+    fields: layout?.fields ?? [
+      { id: "key", label: "Schlüssel", sectionId: "base", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+      { id: "name", label: "Name", sectionId: "base", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+      { id: "street", label: "Straße", sectionId: "address", requiredListVisible: false, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+      { id: "postalCode", label: "PLZ", sectionId: "address", requiredListVisible: false, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+      { id: "city", label: "Ort", sectionId: "address", requiredListVisible: true, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+      { id: "country", label: "Land", sectionId: "address", requiredListVisible: false, requiredFormVisible: false, required: false, active: true, systemAttributes: false },
+    ],
+  };
+  const fieldValues: Record<
+    "key" | "name" | "street" | "postalCode" | "city" | "country",
+    string
+  > = {
+    key,
+    name,
+    street,
+    postalCode,
+    city,
+    country,
+  };
+  const fieldSetters: Record<
+    "key" | "name" | "street" | "postalCode" | "city" | "country",
+    (value: string) => void
+  > = {
+    key: setKey,
+    name: setName,
+    street: setStreet,
+    postalCode: setPostalCode,
+    city: setCity,
+    country: setCountry,
+  };
 
   return (
     <div className="panel-transition">
@@ -218,73 +329,85 @@ export function SupplierFormPage() {
           className="mt-8 flex w-full flex-col gap-8 px-3"
           onSubmit={onSubmit}
         >
-          <FormSection
-            headingId="supplier-base-heading"
-            title="Basis Informationen"
-            icon={IconTruck}
-          >
-            <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-              <Field
-                id="supplier-key"
-                label="Schlüssel"
-                value={key}
-                onChange={setKey}
-                required
-                autoComplete="off"
-              />
-              <Field
-                id="supplier-name"
-                label="Name"
-                value={name}
-                onChange={setName}
-                required
-                autoComplete="organization"
-              />
-            </div>
-          </FormSection>
+          {formDefinition.sections.map((section) => {
+            const meta = formSectionMeta(metaLayout, section.id);
+            const title = resolveSectionTitle(section, metaLayout);
+            const IconComponent =
+              section.id === "address"
+                ? IconMapPin
+                : sectionIcon(section.custom ? "forms" : (meta?.icon ?? "cash"));
+            const isMisc = section.id === "misc";
+            const visibleFields = section.fields.filter(
+              (field) => field.visible && isSupplierFieldId(field.id),
+            );
+            if (visibleFields.length === 0 && !isMisc) return null;
 
-          <FormSection
-            headingId="supplier-address-heading"
-            title="Adresse"
-            icon={IconMapPin}
-          >
-            <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-              <Field
-                id="supplier-street"
-                label="Straße"
-                value={street}
-                onChange={setStreet}
-                autoComplete="street-address"
-              />
-              <Field
-                id="supplier-postal-code"
-                label="PLZ"
-                value={postalCode}
-                onChange={setPostalCode}
-                autoComplete="postal-code"
-              />
-              <Field
-                id="supplier-city"
-                label="Ort"
-                value={city}
-                onChange={setCity}
-                autoComplete="address-level2"
-              />
-              <Field
-                id="supplier-country"
-                label="Land"
-                value={country}
-                onChange={setCountry}
-                autoComplete="country-name"
-              />
-            </div>
-          </FormSection>
+            if (isMisc) {
+              return (
+                <MiscFormSection
+                  key={section.id}
+                  headingId={`supplier-${section.id}-heading`}
+                  uid={uid}
+                  site={currentUser?.primarySite ?? null}
+                  icon={IconComponent}
+                />
+              );
+            }
 
-          <MiscFormSection
-            headingId="supplier-misc-heading"
-            uid={uid}
-            site={currentUser?.primarySite ?? null}
-          />
+            return (
+              <FormSection
+                key={section.id}
+                headingId={`supplier-${section.id}-heading`}
+                title={title}
+                icon={IconComponent}
+              >
+                <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                  {visibleFields.map((field) => {
+                    const fieldId = field.id as
+                      | "key"
+                      | "name"
+                      | "street"
+                      | "postalCode"
+                      | "city"
+                      | "country";
+                    return (
+                    <div
+                      key={fieldId}
+                      className={[
+                        colSpanClass(field.colSpan),
+                        field.rowBreak ? "col-start-1" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
+                      <Field
+                        id={`supplier-${fieldId}`}
+                        label={formFieldLabel(metaLayout, fieldId)}
+                        value={fieldValues[fieldId]}
+                        onChange={fieldSetters[fieldId]}
+                        required={resolveFieldRequired(metaLayout, field)}
+                        readOnly={!resolveFieldActive(metaLayout, field)}
+                        autoComplete={
+                          fieldId === "name"
+                            ? "organization"
+                            : fieldId === "street"
+                              ? "street-address"
+                              : fieldId === "postalCode"
+                                ? "postal-code"
+                                : fieldId === "city"
+                                  ? "address-level2"
+                                  : fieldId === "country"
+                                    ? "country-name"
+                                    : "off"
+                        }
+                      />
+                    </div>
+                    );
+                  })}
+                </div>
+              </FormSection>
+            );
+          })}
         </form>
       )}
     </div>
@@ -297,6 +420,7 @@ function Field(props: {
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
+  readOnly?: boolean;
   autoComplete?: string;
 }) {
   return (
@@ -307,6 +431,7 @@ function Field(props: {
         value={props.value}
         onChange={props.onChange}
         required={props.required}
+        readOnly={props.readOnly}
         autoComplete={props.autoComplete}
       />
     </SearchableField>

@@ -9,6 +9,7 @@ import { DepartmentsModule } from "./departments/departments.module";
 import { DocumentsModule } from "./documents/documents.module";
 import { EmployeesModule } from "./employees/employees.module";
 import { HealthModule } from "./health/health.module";
+import { LayoutsModule } from "./layouts/layouts.module";
 import { OrdersModule } from "./orders/orders.module";
 import { SettingsModule } from "./settings/settings.module";
 import { SitesModule } from "./sites/sites.module";
@@ -34,6 +35,7 @@ import { UsersModule } from "./users/users.module";
     DocumentsModule,
     OrdersModule,
     SettingsModule,
+    LayoutsModule,
     UploadsModule,
     AuthModule,
     AiModule,

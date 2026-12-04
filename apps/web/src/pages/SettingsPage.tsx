@@ -5,6 +5,7 @@ import {
 } from "@tabler/icons-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { TruncatedCell } from "../components/TruncatedCell";
 import { AppTitle } from "../components/layout/AppTitle";
 import {
   matchesAnyField,
@@ -262,7 +263,7 @@ export function SettingsPage() {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+        <table className="table-fixed w-full min-w-[640px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-outline-variant text-xs font-medium tracking-wide text-on-surface-variant uppercase">
               <SortableHeader
@@ -354,10 +355,22 @@ export function SettingsPage() {
                   onDoubleClick={() => openEdit(item.key)}
                   className="cursor-pointer border-b border-outline-variant/70 text-on-surface hover:bg-surface-container-low"
                 >
-                  <td className="px-3 py-3 font-semibold">{item.key}</td>
-                  <td className="px-3 py-3">{item.name}</td>
-                  <td className="px-3 py-3">{item.description || "—"}</td>
-                  <td className="px-3 py-3">{formatSettingValue(item)}</td>
+                  <td className="px-3 py-3 font-semibold">
+                    <TruncatedCell tooltip={item.key}>{item.key}</TruncatedCell>
+                  </td>
+                  <td className="px-3 py-3">
+                    <TruncatedCell tooltip={item.name}>{item.name}</TruncatedCell>
+                  </td>
+                  <td className="px-3 py-3">
+                    <TruncatedCell tooltip={item.description || "—"}>
+                      {item.description || "—"}
+                    </TruncatedCell>
+                  </td>
+                  <td className="px-3 py-3">
+                    <TruncatedCell tooltip={formatSettingValue(item)}>
+                      {formatSettingValue(item)}
+                    </TruncatedCell>
+                  </td>
                 </tr>
               ))
             )}
@@ -406,24 +419,26 @@ function SortableHeader(props: {
         type="button"
         onClick={() => props.onSort(props.column)}
         className={[
-          "inline-flex items-center gap-1 uppercase transition-colors",
+          "inline-flex w-full min-w-0 items-center gap-1 uppercase transition-colors",
           isActive
             ? "text-on-surface"
             : "text-on-surface-variant hover:text-on-surface",
         ].join(" ")}
       >
-        <span>{props.label}</span>
+        <TruncatedCell tooltip={props.label} className="min-w-0 flex-1">
+          {props.label}
+        </TruncatedCell>
         {isActive ? (
           props.direction === "asc" ? (
-            <IconChevronUp size={14} stroke={2} aria-hidden />
+            <IconChevronUp size={14} stroke={2} aria-hidden className="shrink-0" />
           ) : (
-            <IconChevronDown size={14} stroke={2} aria-hidden />
+            <IconChevronDown size={14} stroke={2} aria-hidden className="shrink-0" />
           )
         ) : (
           <IconSelector
             size={14}
             stroke={1.75}
-            className="opacity-40"
+            className="shrink-0 opacity-40"
             aria-hidden
           />
         )}

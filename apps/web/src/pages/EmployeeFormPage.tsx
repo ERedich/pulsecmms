@@ -1,4 +1,10 @@
-import { IconIdBadge2, IconX } from "@tabler/icons-react";
+import {
+  IconDots,
+  IconForms,
+  IconIdBadge2,
+  IconX,
+  type Icon,
+} from "@tabler/icons-react";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { FloatingField } from "../components/FloatingField";
@@ -15,11 +21,55 @@ import {
   updateEmployee,
 } from "../lib/employees";
 import { SearchableField, useRegisterGlobalSearch } from "../lib/globalSearch";
+import {
+  colSpanClass,
+  formFieldLabel,
+  formSectionMeta,
+  LayoutsApiError,
+  resolveFieldActive,
+  resolveFieldRequired,
+  resolveLayout,
+  resolveSectionTitle,
+  type LayoutFormDefinition,
+  type ManagedLayout,
+} from "../lib/layouts";
 import { setPanelTransitionDirection } from "../lib/panelTransition";
 
 type Mode = "create" | "edit";
 
 const FORM_ID = "employee-form";
+
+const DEFAULT_FORM: LayoutFormDefinition = {
+  sections: [
+    {
+      id: "base",
+      title: null,
+      custom: false,
+      fields: [
+        { id: "key", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+        { id: "firstName", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+        { id: "lastName", visible: true, colSpan: 1, required: true, active: true, rowBreak: false },
+      ],
+    },
+    { id: "misc", title: null, custom: false, fields: [] },
+  ],
+};
+
+const SECTION_ICONS: Record<string, Icon> = {
+  cash: IconIdBadge2,
+  dots: IconDots,
+  forms: IconForms,
+};
+
+function sectionIcon(iconKey: string): Icon {
+  return SECTION_ICONS[iconKey] ?? IconForms;
+}
+
+function isEmployeeFieldId(
+  value: string,
+): value is "key" | "firstName" | "lastName" {
+  return value === "key" || value === "firstName" || value === "lastName";
+}
 
 export function EmployeeFormPage() {
   const navigate = useNavigate();
@@ -33,6 +83,7 @@ export function EmployeeFormPage() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [uid, setUid] = useState<string | null>(null);
+  const [layout, setLayout] = useState<ManagedLayout | null>(null);
   const [loading, setLoading] = useState(mode === "edit");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,13 +95,16 @@ export function EmployeeFormPage() {
     let cancelled = false;
 
     async function load() {
-      if (mode !== "edit" || !routeKey) {
-        setLoading(false);
-        return;
-      }
-
       setError(null);
       try {
+        const resolved = await resolveLayout("employees");
+        if (cancelled) return;
+        setLayout(resolved);
+
+        if (mode !== "edit" || !routeKey) {
+          return;
+        }
+
         const employee = await getEmployee(routeKey);
         if (cancelled) return;
         setOriginalKey(employee.key);
@@ -61,7 +115,7 @@ export function EmployeeFormPage() {
       } catch (err) {
         if (!cancelled) {
           setError(
-            err instanceof EmployeesApiError
+            err instanceof EmployeesApiError || err instanceof LayoutsApiError
               ? err.message
               : "Formular konnte nicht geladen werden",
           );
@@ -142,6 +196,31 @@ export function EmployeeFormPage() {
 
   const pageTitle =
     mode === "create" ? "Mitarbeiter anlegen" : "Mitarbeiter bearbeiten";
+  const formDefinition = layout?.definition.form ?? DEFAULT_FORM;
+  const metaLayout = {
+    formSections: layout?.formSections ?? [
+      { id: "base", title: "Basis Informationen", icon: "cash" },
+      { id: "misc", title: "Sonstiges", icon: "dots" },
+    ],
+    fields: layout?.fields ?? [
+      { id: "key", label: "Schlüssel", sectionId: "base", requiredListVisible: true, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+      { id: "firstName", label: "Vorname", sectionId: "base", requiredListVisible: false, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+      { id: "lastName", label: "Nachname", sectionId: "base", requiredListVisible: false, requiredFormVisible: true, required: true, active: true, systemAttributes: true },
+    ],
+  };
+  const fieldValues: Record<"key" | "firstName" | "lastName", string> = {
+    key,
+    firstName,
+    lastName,
+  };
+  const fieldSetters: Record<
+    "key" | "firstName" | "lastName",
+    (value: string) => void
+  > = {
+    key: setKey,
+    firstName: setFirstName,
+    lastName: setLastName,
+  };
 
   return (
     <div className="panel-transition">
@@ -201,44 +280,72 @@ export function EmployeeFormPage() {
           className="mt-8 flex w-full flex-col gap-8 px-3"
           onSubmit={onSubmit}
         >
-          <FormSection
-            headingId="employee-base-heading"
-            title="Basis Informationen"
-            icon={IconIdBadge2}
-          >
-            <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-              <Field
-                id="employee-key"
-                label="Schlüssel"
-                value={key}
-                onChange={setKey}
-                required
-                autoComplete="off"
-              />
-              <Field
-                id="employee-first-name"
-                label="Vorname"
-                value={firstName}
-                onChange={setFirstName}
-                required
-                autoComplete="given-name"
-              />
-              <Field
-                id="employee-last-name"
-                label="Nachname"
-                value={lastName}
-                onChange={setLastName}
-                required
-                autoComplete="family-name"
-              />
-            </div>
-          </FormSection>
+          {formDefinition.sections.map((section) => {
+            const meta = formSectionMeta(metaLayout, section.id);
+            const title = resolveSectionTitle(section, metaLayout);
+            const IconComponent = sectionIcon(
+              section.custom ? "forms" : (meta?.icon ?? "cash"),
+            );
+            const isMisc = section.id === "misc";
+            const visibleFields = section.fields.filter(
+              (field) => field.visible && isEmployeeFieldId(field.id),
+            );
+            if (visibleFields.length === 0 && !isMisc) return null;
 
-          <MiscFormSection
-            headingId="employee-misc-heading"
-            uid={uid}
-            site={currentUser?.primarySite ?? null}
-          />
+            if (isMisc) {
+              return (
+                <MiscFormSection
+                  key={section.id}
+                  headingId={`employee-${section.id}-heading`}
+                  uid={uid}
+                  site={currentUser?.primarySite ?? null}
+                  icon={IconComponent}
+                />
+              );
+            }
+
+            return (
+              <FormSection
+                key={section.id}
+                headingId={`employee-${section.id}-heading`}
+                title={title}
+                icon={IconComponent}
+              >
+                <div className="grid w-full grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                  {visibleFields.map((field) => {
+                    const fieldId = field.id as "key" | "firstName" | "lastName";
+                    return (
+                    <div
+                      key={fieldId}
+                      className={[
+                        colSpanClass(field.colSpan),
+                        field.rowBreak ? "col-start-1" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                    >
+                      <Field
+                        id={`employee-${fieldId}`}
+                        label={formFieldLabel(metaLayout, fieldId)}
+                        value={fieldValues[fieldId]}
+                        onChange={fieldSetters[fieldId]}
+                        required={resolveFieldRequired(metaLayout, field)}
+                        readOnly={!resolveFieldActive(metaLayout, field)}
+                        autoComplete={
+                          fieldId === "firstName"
+                            ? "given-name"
+                            : fieldId === "lastName"
+                              ? "family-name"
+                              : "off"
+                        }
+                      />
+                    </div>
+                    );
+                  })}
+                </div>
+              </FormSection>
+            );
+          })}
         </form>
       )}
     </div>
@@ -251,6 +358,7 @@ function Field(props: {
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
+  readOnly?: boolean;
   autoComplete?: string;
 }) {
   return (
@@ -261,6 +369,7 @@ function Field(props: {
         value={props.value}
         onChange={props.onChange}
         required={props.required}
+        readOnly={props.readOnly}
         autoComplete={props.autoComplete}
       />
     </SearchableField>

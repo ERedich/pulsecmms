@@ -130,8 +130,12 @@ body {
   }
 }
 
-/* LP ↔ EP panel slide + fade + blur (View Transitions API). */
-.panel-transition {
+/* LP ↔ EP panel slide + fade + blur (View Transitions API).
+   Name the viewport scrollport, not the page content. Content height jumps
+   from a short loading shell to the full document (tens of thousands of
+   pixels). Firefox then squishes that snapshot for the length of the
+   transition. */
+.panel-shell {
   view-transition-name: panel;
 }
 
@@ -153,6 +157,25 @@ body {
 ::view-transition-group(panel) {
   z-index: 1;
   animation: none;
+}
+
+/* Firefox keeps ::view-transition-new at the capture height while the live
+   panel grows (loading shell → content). object-fit:fill then squishes the
+   new layout into that box. Pin the incoming snapshot to the group, which
+   tracks the live border box, and paint it without rescaling. */
+html[data-panel-transition="forward"]::view-transition-old(panel),
+html[data-panel-transition="forward"]::view-transition-new(panel),
+html[data-panel-transition="back"]::view-transition-old(panel),
+html[data-panel-transition="back"]::view-transition-new(panel) {
+  object-fit: none;
+  object-position: left top;
+  overflow: clip;
+}
+
+html[data-panel-transition="forward"]::view-transition-new(panel),
+html[data-panel-transition="back"]::view-transition-new(panel) {
+  width: 100%;
+  height: 100%;
 }
 
 @keyframes panel-slide-fade-out-left {
@@ -208,6 +231,73 @@ html[data-panel-transition="back"]::view-transition-new(panel) {
   html[data-panel-transition="forward"]::view-transition-new(panel),
   html[data-panel-transition="back"]::view-transition-old(panel),
   html[data-panel-transition="back"]::view-transition-new(panel) {
+    animation-duration: 0ms;
+  }
+}
+
+/* Centered modals: fade/slide in from left, out to the right. */
+@keyframes modal-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes modal-fade-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-1.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes modal-fade-slide-out-right {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(1.5rem);
+  }
+}
+
+.modal-overlay {
+  animation: modal-backdrop-in 200ms ease-out both;
+}
+
+.modal-overlay.is-exiting {
+  animation: modal-backdrop-out 200ms ease-out both;
+  pointer-events: none;
+}
+
+.modal-content {
+  animation: modal-fade-slide-in-left 200ms ease-out both;
+}
+
+.modal-content.is-exiting {
+  animation: modal-fade-slide-out-right 200ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-overlay,
+  .modal-overlay.is-exiting,
+  .modal-content,
+  .modal-content.is-exiting {
     animation-duration: 0ms;
   }
 }
